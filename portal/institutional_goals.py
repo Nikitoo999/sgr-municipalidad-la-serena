@@ -1,8 +1,11 @@
 """Mantenedor de metas institucionales e indicadores."""
 
+from decimal import Decimal
+
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.forms import BaseInlineFormSet, inlineformset_factory
 from django.shortcuts import get_object_or_404, redirect
@@ -47,7 +50,7 @@ class GoalForm(forms.ModelForm):
 
 
 class MeasurementForm(forms.ModelForm):
-    target_value = forms.DecimalField(label="Valor objetivo", min_value=0.01, max_digits=10, decimal_places=2)
+    target_value = forms.DecimalField(label="Valor objetivo", min_value=Decimal("0.01"), max_digits=10, decimal_places=2)
 
     class Meta:
         model = MeasurementItem
@@ -63,7 +66,7 @@ class MeasurementFormSet(BaseInlineFormSet):
 
 Measurements = inlineformset_factory(
     InstitutionalGoal, MeasurementItem, form=MeasurementForm,
-    formset=MeasurementFormSet, extra=3,
+    formset=MeasurementFormSet, extra=3, can_delete_extra=False,
 )
 
 
@@ -82,6 +85,8 @@ class InstitutionalGoalView(LoginRequiredMixin, access.ModulePermissionMixin, Te
         )
 
     def _goal(self):
+        if access.get_access(self.request).role.scope == "own_records":
+            raise PermissionDenied
         if self.operation == "create":
             return InstitutionalGoal()
         return get_object_or_404(scoped_goals(self.request), pk=self.kwargs["pk"])

@@ -4,8 +4,9 @@ from datetime import date
 from decimal import Decimal
 
 from django.db.models import Prefetch, Q
+from django.utils import timezone
 
-from operaciones.metas import con_asignaciones
+from operaciones.metas import con_asignaciones, matrices_del_periodo
 from operaciones.models import Employee, EmployeeGoalResult, GoalPeriodSnapshot
 from sgr_core.models import ProjectItem
 
@@ -71,13 +72,15 @@ def capturar_resultados(period):
     employees = Employee.objects.filter(
         Q(deleted_at__isnull=True, user__is_active=True, position__is_evaluated=True)
         | Q(goal_assignments__period=period),
-    ).select_related("position").distinct()
+    ).select_related("position").prefetch_related("days_off").distinct()
     rows = []
+    matrices = matrices_del_periodo(period)
+    corte = min(timezone.localdate(), period.end_date)
     snapshot, _ = GoalPeriodSnapshot.objects.update_or_create(period=period)
     for employee in con_asignaciones(employees, period):
         assignment = next(iter(employee.period_goal_assignments), None)
         delegation_id = assignment.delegation_id if assignment else employee.delegation_id
-        result = calcular_cumplimiento(employee, period, period.end_date, delegation_id=delegation_id)
+        result = calcular_cumplimiento(employee, period, corte, delegation_id=delegation_id, matrices=matrices)
         if result["items"]:
             rows.append(EmployeeGoalResult(
                 snapshot=snapshot, employee=employee, delegation_id=delegation_id,

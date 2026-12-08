@@ -36,7 +36,7 @@
     {% if kpis.tubos_activos is not None %}<div class="stat"><strong>{{ kpis.tubos_activos }}</strong><span>Tubos activos (Ingresado / Pendiente / En proceso)</span></div>{% endif %}
     <div class="stat"><strong>{{ kpis.prioritarios }}</strong><span>Compromisos prioritarios por traspaso</span></div>
     {% if dashboard_scope == 'all' %}<div class="stat"><strong>{{ ritmo.periodo.status }}</strong><span>Estado del período de medición</span></div>{% endif %}
-    {% if not ritmo.sin_datos %}<div class="stat"><strong>{{ ritmo.real_pct }} %</strong><span>Cumplimiento {% if ritmo.alcance == 'equipo' %}del equipo {% endif %}vs. {{ ritmo.esperado_pct }} % esperado</span></div>{% endif %}
+    {% if not ritmo.sin_datos %}<div class="stat"><strong>{{ ritmo.real_pct }} %</strong><span>{% if dashboard_scope == 'all' %}Cumplimiento global{% elif dashboard_scope == 'authorized' %}Cumplimiento de delegaciones autorizadas{% elif ritmo.alcance == 'equipo' %}Cumplimiento del equipo{% else %}Cumplimiento personal{% endif %} vs. {{ ritmo.esperado_pct }} % esperado</span></div>{% endif %}
   </div>
   <p style="margin-top:12px">Día hábil <strong>{{ ritmo.dia_actual }}</strong> de {{ ritmo.dias_totales }} del trimestre · quedan {{ ritmo.quedan }} días hábiles.
     {% if not ritmo.sin_datos %}

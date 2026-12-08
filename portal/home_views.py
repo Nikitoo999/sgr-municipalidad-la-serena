@@ -1,12 +1,13 @@
 """Vistas del shell (Parte 3: Inicio, cambio de delegación y placeholders)."""
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db.models import Q
 from django.shortcuts import redirect
 from django.views import View
 from django.views.generic import TemplateView
 
 from operaciones.models import Attention
-from operaciones.periodos import TUBO_ABIERTO
+from operaciones.periodos import TUBO_ABIERTO, tubos_originados_en
 from sgr_core.roles import ACTIONS
 
 from . import access
@@ -87,7 +88,12 @@ class HomeView(LoginRequiredMixin, TemplateView):
             comparison = comparacion_delegaciones(self.request, ritmo["filas"])
         commitments = None
         if period and scope == "own_records" and info.can("achievements", "view"):
-            records = operational_records(self.request)["tubes"].filter(status__in=TUBO_ABIERTO)
+            from .tubes_views import tubos_del_alcance
+
+            records = tubos_del_alcance(self.request).filter(
+                tubos_originados_en(period) | Q(carried_to_period=period),
+                status__in=TUBO_ABIERTO,
+            )
             commitments = {"count": records.count(), "entries": list(records.order_by("due_date", "pk")[:5])}
         context.update({
             "ritmo": ritmo,

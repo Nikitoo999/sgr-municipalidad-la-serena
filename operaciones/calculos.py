@@ -231,11 +231,11 @@ def avance_esperado(employee, period, hoy):
     return Decimal(dias_efectivos(employee, period, hoy)) / Decimal(total)
 
 
-def conteo_comentarios(employee, period):
+def conteo_comentarios(employee, period, hasta=None):
     """(felicitaciones con respaldo, reclamos) del funcionario dentro del trimestre."""
     registros = EmployeeFeedback.objects.filter(
         employee=employee, deleted_at__isnull=True,
-        date__range=(period.start_date, period.end_date),
+        date__range=(period.start_date, min(hasta, period.end_date) if hasta else period.end_date),
     ).values_list("kind", "file")
     felicitaciones = sum(1 for kind, archivo in registros
                         if kind == EmployeeFeedback.Kind.PRAISE and archivo)
@@ -311,6 +311,8 @@ def calcular_cumplimiento(employee, period, hoy=None, *, delegation_id=None, tub
     metas = metas_del_funcionario(employee, period, delegation_id=delegation_id, matrices=matrices)
     if not metas:
         return resultado
+    if delegation_id is None:
+        delegation_id = getattr(metas[0], "delegation_id", employee.delegation_id)
     registros = registros_contados(employee, period, delegation_id=delegation_id, hasta=hoy)
     logrado = Counter(item_id for _, item_id in registros)
     factor = factor_ajuste(employee, period)
@@ -345,7 +347,7 @@ def calcular_cumplimiento(employee, period, hoy=None, *, delegation_id=None, tub
             "meta_txt": f"{(meta * 100).quantize(Decimal('1'))} %" if es_tubo else None,
         })
 
-    felicitaciones, reclamos = conteo_comentarios(employee, period)
+    felicitaciones, reclamos = conteo_comentarios(employee, period, hoy)
     bonus = puntos_felicitaciones(felicitaciones)
     descuento = puntos_reclamos(reclamos)
     total = min(max(total + bonus - descuento, Decimal("0")), suma_pesos * TOPE_CUMPLIMIENTO)

@@ -101,6 +101,7 @@ class GoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        info = access.get_access(self.request)
         periodos = available_periods()
         periodo = active_period(self.request)
 
@@ -121,7 +122,7 @@ class GoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             "periodos": periodos,
             "periodo": periodo,
             "filas": filas,
-            "can_create_goal": access.get_access(self.request).can("goals", "create"),
+            "can_create_goal": info.can("goals", "create") and info.role.scope != "own_records",
             "can_assign_goal": can_assign_goals(self.request),
             "institutional_goals": scoped_goals(self.request).filter(period=periodo).select_related("delegation").order_by("name") if periodo else [],
             "sin_registros": not any(fila["items"] for fila in filas),

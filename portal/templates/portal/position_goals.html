@@ -1,5 +1,5 @@
 {% extends 'portal/base.html' %}
-{% load static sgr_icons %}
+{% load static sgr_icons l10n %}
 {% block title %}Metas · {{ position.name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'portal/css/crud.css' %}?v=3">{% endblock %}
 {% block content %}
@@ -35,8 +35,8 @@
     {% for g in goals %}
     <tr>
       <td>{{ g.item.code }} · {{ g.item.name }}</td>
-      <td>{% if can_edit and not cerrado %}<input class="in" type="number" step="0.01" min="0" max="100" name="weight_{{ g.pk }}" value="{{ g.weight }}" data-weight aria-label="Ponderador de {{ g.item.name }}" style="max-width:120px">{% else %}{{ g.weight }}{% endif %}</td>
-      <td>{% if can_edit and not cerrado %}<input class="in" type="number" step="0.01" min="0" name="target_{{ g.pk }}" value="{{ g.target_value }}" aria-label="Meta de {{ g.item.name }}" style="max-width:120px">{% else %}{{ g.target_value }}{% endif %}</td>
+      <td>{% if can_edit and not cerrado %}<input class="in" type="number" step="0.01" min="0" max="100" name="weight_{{ g.pk }}" value="{{ g.weight|unlocalize }}" data-weight aria-label="Ponderador de {{ g.item.name }}" style="max-width:120px">{% else %}{{ g.weight }}{% endif %}</td>
+      <td>{% if can_edit and not cerrado %}<input class="in" type="number" step="0.01" min="0" name="target_{{ g.pk }}" value="{{ g.target_value|unlocalize }}" aria-label="Meta de {{ g.item.name }}" style="max-width:120px">{% else %}{{ g.target_value }}{% endif %}</td>
       <td>{{ g.item.requires_contact|yesno:"Sí,No" }}</td>
       {% if can_edit and not cerrado %}<td><label class="checkrow"><input type="checkbox" name="delete_{{ g.pk }}" value="1" data-delete><span class="sr">Quitar {{ g.item.name }}</span></label></td>{% endif %}
     </tr>

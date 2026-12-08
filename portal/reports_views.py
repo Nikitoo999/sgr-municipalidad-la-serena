@@ -9,7 +9,7 @@ from sgr_core.models import Delegation
 
 from .access import ModulePermissionMixin, get_active_delegation, visible_users
 from .modules import MODULE_ICONS, MODULE_LABELS
-from .period_context import active_delegation_id, active_period, available_periods, operational_records
+from .period_context import active_delegation_id, active_period, available_periods
 
 DELEGATE_POSITION_CODE = "CAR01"
 REPORTS_MODULE = "reports"  # clave real en sgr_core.roles.MODULES
@@ -54,13 +54,12 @@ class ReportsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         reporte_funcionarios = []
         if periodo is not None:
             delegation_id = active_delegation_id(self.request)
-            tubos = operational_records(self.request)["tubes"]
             for empleado in _empleados_en_alcance(self.request):
                 ingresos = calculos.ingresos_por_dia(empleado, periodo, delegation_id=delegation_id)
                 sin_ingresar = calculos.dias_sin_ingresar(empleado, periodo, hoy, delegation_id=delegation_id)
                 sobre_limite = calculos.dias_sobre_el_limite(empleado, periodo, delegation_id=delegation_id)
                 cumplimiento = calculos.calcular_cumplimiento(
-                    empleado, periodo, hoy, delegation_id=delegation_id, tubos=tubos,
+                    empleado, periodo, hoy, delegation_id=delegation_id,
                 )
                 reporte_funcionarios.append(
                     {
