@@ -70,6 +70,25 @@ class GlobalPeriodTests(TestCase):
         self.client.post(reverse("switch_period"), {"period": "9999999999999999999"})
         self.assertEqual(self.client.get(reverse("home")).context["sgr_active_period"], self.previous)
 
+    def test_switch_preserves_screen_and_filters_after_a_legacy_period_selection(self):
+        path = reverse("reports")
+        response = self.client.get(path, {"period": self.previous.pk, "page": 2, "q": "centro"})
+        destination = f"{path}?q=centro"
+        self.assertContains(response, f'name="next" value="{destination}"')
+        response = self.client.post(
+            reverse("switch_period"), {"period": self.current.pk, "next": destination}, follow=True,
+        )
+        self.assertRedirects(response, destination)
+        self.assertEqual(response.context["periodo"], self.current)
+
+    def test_initial_selection_after_early_closure(self):
+        Period.objects.filter(pk=self.current.pk).update(status="Cerrado")
+        following = Period.objects.create(
+            name="Siguiente", start_date=date(2026, 12, 20), end_date=date(2027, 2, 12),
+            quarter=4, status="En curso",
+        )
+        self.assertEqual(self.client.get(reverse("home")).context["sgr_active_period"], following)
+
     def test_home_rhythm_and_kpis_follow_the_global_selector(self):
         employee = make_employee("gestor-ritmo", "16.000.001-6", self.delegation, ensure_roles()["ROL04"])
         employee.position = Position.objects.create(code="CAR99", name="Gestión territorial")

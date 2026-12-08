@@ -96,16 +96,18 @@ def kpis(request, periodo):
     from operaciones.periodos import ATENCION_ABIERTA, TUBO_ABIERTO
 
     info = access.get_access(request)
-    datos = {"atenciones": None, "tubos_activos": None, "prioritarios": 0, "sin_registros": True}
+    datos = {"atenciones": None, "tubos_activos": None, "prioritarios": 0, "pendientes": 0, "sin_registros": True}
     records = operational_records(request)
     if periodo is not None and info.can("attentions", "view"):
         atenciones = records["attentions"]
         datos["atenciones"] = atenciones.count()
         datos["sin_registros"] = not datos["atenciones"]
+        datos["pendientes"] += atenciones.filter(status__in=ATENCION_ABIERTA).count()
         datos["prioritarios"] += atenciones.filter(priority=True, status__in=ATENCION_ABIERTA).count()
     if info.can("achievements", "view"):
         tubos = records["tubes"]
         datos["tubos_activos"] = tubos.filter(status__in=TUBO_ABIERTO).count()
+        datos["pendientes"] += datos["tubos_activos"]
         datos["prioritarios"] += tubos.filter(priority=True, status__in=TUBO_ABIERTO).count()
         datos["sin_registros"] = datos["sin_registros"] and not tubos.exists()
     return datos

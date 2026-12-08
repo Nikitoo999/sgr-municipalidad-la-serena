@@ -345,3 +345,93 @@ body.smodal-open{overflow:hidden}
 .avatar-img{object-fit:cover;padding:0}
 .photo-form{display:grid;gap:6px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--line)}
 .photo-crop canvas{display:block;margin:6px auto;border-radius:50%;background:var(--off-bg);cursor:grab;touch-action:none}
+
+
+/* El modo móvil conserva el panel y sus enlaces en una sola columna. */
+.maintenance-toggle, .maintenance-panel, .nav-pin { display: none; }
+
+@media (min-width: 901px) {
+  .shell:has(.side[data-ready]) { grid-template-columns: auto minmax(0, 1fr); }
+  .side[data-ready] {
+    display: flex;
+    z-index: 25;
+    overflow: visible;
+    padding: 0;
+    color: var(--ink);
+    border-color: var(--line);
+    background: linear-gradient(160deg, #fff 35%, #fbf7f7);
+  }
+  .side[data-ready] .side-main, .side[data-ready] .maintenance-panel {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-height: 0;
+    padding: 12px 8px 8px;
+  }
+  .side[data-ready] .side-main {
+    width: 60px;
+    overflow: hidden;
+    transition: width .16s ease;
+  }
+  .side[data-ready]:is([data-main-expanded], :has(:focus-visible)) .side-main { width: 228px; }
+  .side[data-ready] .nav { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+  .side[data-ready] .nav a, .side[data-ready] button {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 11px;
+    margin: 0 0 3px;
+    font: inherit;
+    font-weight: 550;
+    text-align: left;
+    text-decoration: none;
+    color: var(--muted);
+    background: transparent;
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .side[data-ready] svg { width: 20px; height: 20px; flex: none; }
+  .side[data-ready] .side-main span { white-space: nowrap; }
+  .side[data-ready]:not([data-main-expanded], :has(:focus-visible)) .side-main span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .side[data-ready] :is(a,button):hover { color: var(--ink); background: #f2eeee; }
+  .side[data-ready] :is(a,button):focus-visible { outline-offset: -3px; }
+  .side[data-ready] .nav [aria-current=page],
+  .side[data-ready]:has(.maintenance-panel [aria-current=page]) .maintenance-toggle {
+    color: var(--muni-dark);
+    background: var(--muni-tint);
+    box-shadow: inset 3px 0 var(--muni);
+  }
+  .side[data-ready] .side-main .maintenance-link { display: none; }
+  .side[data-ready] .maintenance-panel {
+    display: none;
+    width: 216px;
+    background: #fcfafa;
+    border-left: 1px solid var(--line);
+  }
+  .side[data-ready][data-maintenance-open] .maintenance-panel { display: flex; }
+  .maintenance-panel h2 {
+    margin: 4px 10px 12px;
+    font-size: 15px;
+    color: var(--muni-dark);
+  }
+  .side[data-ready] .nav-pin {
+    flex: none;
+    margin: 8px 0 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    font-size: 13px;
+  }
+  .side[data-ready] .nav-pin[aria-pressed=true] { color: var(--muni); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .side[data-ready] .side-main { transition: none; }
+}

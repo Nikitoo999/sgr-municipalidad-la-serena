@@ -10,15 +10,20 @@ from django.views import View
 from django.views.generic import TemplateView, RedirectView
 from django.utils import timezone
 from operaciones.models import Activity, Employee, Evidence, Task
-from operaciones.tareas_tubos import guardar_tarea_en_tubo
+from operaciones.tareas_tubos import guardar_tarea_en_tubo, vincular_tubo
+from operaciones.calculos import periodo_vigente
+from operaciones.models import Notice, TubeEntry
+from portal.validators import validate_image_file
+from django.core.exceptions import PermissionDenied
 from sgr_core.models import Delegation, InstitutionalGoal, ProjectItem
 
 
 from . import access
-from .period_context import operational_records
+from .period_context import operational_records, transfer_history
 from .access import ModulePermissionMixin
 from .modules import MODULE_ICONS, MODULE_LABELS
 from .audit import audit
+from .modal import ModalFormMixin
 
 
 class KanbanRedirectView(LoginRequiredMixin, RedirectView):
@@ -103,7 +108,7 @@ class AgendaView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             ),
         )
         return (
-            qs.select_related("goal", "assigned_to__user")
+            qs.select_related("goal", "assigned_to__user", "tube_entry")
             .prefetch_related(actividades)
             .order_by("due_date", "pk")
         )
@@ -112,6 +117,18 @@ class AgendaView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         info = access.get_access(self.request)
 
+        context["transfer_history"] = transfer_history(self.request, "tasks")
+        if access.get_role(self.request.user).code == "ROL02":
+            from operaciones.periodos import tubos_del_periodo
+            from .period_context import active_period
+
+            review = TubeEntry.alive.filter(source_task__deleted_at__isnull=True,
+                                            source_task__activities__deleted_at__isnull=True,
+                                            source_task__activities__isnull=False).exclude(status="done")
+            period = active_period(self.request)
+            if period:
+                review = review.filter(tubos_del_periodo(period))
+            context["review_tasks"] = review.select_related("delegation").distinct()
         tareas = list(self._tareas())
         puede_reasignar = info.can("tasks", "edit")
         candidatos = {}
@@ -144,6 +161,7 @@ class AgendaView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             "estado": self.request.GET.get("estado", ""),
             "estados": Task._meta.get_field("status").choices,
             "can_create": info.can("tasks", "create"),
+            "can_review": access.can_review_activities(self.request.user),
             "can_edit": info.can("tasks", "edit"),
         })
         return context
@@ -201,14 +219,19 @@ class ActivityCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
     module = "tasks"
     action = "create"
 
+    @transaction.atomic
     def post(self, request, task_id):
-        tarea = get_object_or_404(tareas_del_alcance(request), pk=task_id)
+        tarea = get_object_or_404(tareas_del_alcance(request).select_for_update(), pk=task_id)
+        if tarea.status == "Completada" or TubeEntry.objects.filter(source_task=tarea, status="done").exists():
+            messages.error(request, "La tarea ya está cerrada.")
+            return redirect("tasks")
         form = ActivityForm(request.POST)
         form.fields["item"].queryset = items_de_la_tarea(tarea)
         if form.is_valid():
             actividad = form.save(commit=False)
             actividad.task = tarea
             actividad.save()
+            vincular_tubo(tarea, request.user, buscar_migracion_anterior=True)
             aviso = ""
             if actividad.item_id and actividad.item.requires_contact and not actividad.has_contact:
                 aviso = " Sin nombre y teléfono del usuario no sumará puntaje: agrégalos si corresponde."
@@ -219,32 +242,43 @@ class ActivityCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
         return redirect("tasks")
 
 class EvidenceForm(forms.ModelForm):
+    file = forms.ImageField(validators=[validate_image_file])
+
     class Meta:
         model = Evidence
         fields = ["file"]
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["file"].required = True
 
 
-class EvidenceCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
+class EvidenceCreateView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, View):
     """Sube una evidencia a una actividad (solo POST, multipart)."""
 
     module = "tasks"
     action = "create"
 
+    @transaction.atomic
     def post(self, request, activity_id):
         actividad = get_object_or_404(
-            Activity.objects.select_related("task"),
+            Activity.objects.select_for_update().select_related("task"),
             pk=activity_id, deleted_at__isnull=True,
             task__in=tareas_del_alcance(request),
         )
+        if not actividad.task.assigned_to_id or actividad.task.assigned_to.user_id != request.user.pk:
+            raise PermissionDenied
+        if actividad.task.status == "Completada" or actividad.evidences.filter(
+            deleted_at__isnull=True, review_status__in=["pending", "approved"],
+        ).exists():
+            messages.error(request, "La actividad ya tiene evidencia pendiente o aprobada.")
+            return redirect("tasks")
         form = EvidenceForm(request.POST, request.FILES)
         if form.is_valid():
             evidencia = form.save(commit=False)
+            evidencia.submitted_by = actividad.task.assigned_to
             evidencia.activity = actividad
             evidencia.save()
+            entrada, _ = vincular_tubo(actividad.task, request.user, buscar_migracion_anterior=True)
+            TubeEntry.objects.filter(pk=entrada.pk).update(status="in_progress")
+            Task.objects.filter(pk=actividad.task_id).update(status="En Progreso")
             actividad.status = Activity.Status.DONE
             actividad.save(update_fields=["status", "updated_at"])
             messages.success(request, f"Evidencia guardada en {actividad.task.code}.")
@@ -254,33 +288,36 @@ class EvidenceCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
         return redirect("tasks")
 
 
-class EvidenceValidateView(LoginRequiredMixin, ModulePermissionMixin, View):
+class EvidenceValidateView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, View):
     """Revisa una evidencia: aprobar, rechazar o pedir corrección (solo POST).
 
     RF-013 / CA-02: la decisión registra verificador, fecha, resultado y
     observación (obligatoria al rechazar o pedir corrección). Solo una
-    evidencia aprobada hace que la actividad sume. Sin ``decision`` se aprueba
-    (compatibilidad con el botón "Validar" anterior). Nadie revisa la
+    evidencia aprobada hace que la actividad sume. Nadie revisa la
     evidencia de una tarea asignada a sí mismo (segregación de funciones).
     """
 
     module = "tasks"
-    action = "edit"
+    action = "view"
 
+    @transaction.atomic
     def post(self, request, evidence_id):
         from operaciones.models import ReviewStatus
 
-        evidencia = get_object_or_404(
-            Evidence.objects.select_related("activity__task__assigned_to"),
-            pk=evidence_id, deleted_at__isnull=True,
-            activity__task__in=tareas_del_alcance(request),
-        )
-        codigo = evidencia.activity.task.code
-        if evidencia.is_validated:
-            messages.info(request, "Esa evidencia ya estaba validada.")
+        if not access.can_review_activities(request.user):
+            raise PermissionDenied
+        evidencia = get_object_or_404(Evidence.alive.select_for_update(), pk=evidence_id,
+                                      activity__deleted_at__isnull=True, activity__task__deleted_at__isnull=True)
+        actividad = Activity.objects.select_for_update().get(pk=evidencia.activity_id)
+        if evidencia.review_status != ReviewStatus.PENDING or actividad.evidences.filter(
+            deleted_at__isnull=True, is_validated=True,
+        ).exists():
+            messages.info(request, "La revisión de esta actividad ya está registrada.")
             return redirect("tasks")
+        codigo = evidencia.activity.task.code
         asignado = evidencia.activity.task.assigned_to
-        if asignado is not None and asignado.user_id == request.user.pk:
+        if ((asignado and asignado.user_id == request.user.pk) or
+                (evidencia.submitted_by_id and evidencia.submitted_by.user_id == request.user.pk)):
             messages.error(request, "No puedes revisar la evidencia de una tarea asignada a ti.")
             return redirect("tasks")
 
@@ -293,6 +330,26 @@ class EvidenceValidateView(LoginRequiredMixin, ModulePermissionMixin, View):
             messages.error(request, "Indica la observación para el funcionario (al menos 5 caracteres).")
             return redirect("tasks")
 
+        if decision == ReviewStatus.APPROVED:
+            if (not evidencia.file or not evidencia.file.name.lower().endswith((".jpg", ".jpeg", ".png"))
+                    or request.POST.get("code", "").strip().upper() != actividad.code):
+                messages.error(request, "Revisa la foto e ingresa el código de la actividad.")
+                return redirect("tasks")
+            dia = timezone.localdate()
+            periodo = periodo_vigente(dia, lock=True)
+            if not periodo or periodo.status != "En curso":
+                messages.error(request, "Se requiere un período abierto para aprobar.")
+                return redirect("tasks")
+            actividad.approved_period = periodo
+            actividad.approved_on = dia
+            actividad.credited_employee = evidencia.submitted_by or asignado
+            actividad.status = Activity.Status.DONE
+        else:
+            actividad.status = Activity.Status.IN_PROGRESS
+            if asignado:
+                Notice.objects.create(recipient=asignado.user, title=f"Revisar evidencia {actividad.code}",
+                                      text=notes, url=reverse("tasks"), created_by=request.user)
+        actividad.save()
         evidencia.review_status = decision
         evidencia.review_notes = notes
         evidencia.is_validated = decision == ReviewStatus.APPROVED
@@ -619,7 +676,7 @@ class PendingTransferView(LoginRequiredMixin, ModulePermissionMixin, TemplateVie
             qs.filter(status__in=["Pendiente", "En Progreso"])
             .filter(goal__deleted_at__isnull=True)
             .filter(goal__period__deleted_at__isnull=True)
-            .filter(goal__period__status="Cerrado")
+            .filter(goal__period__status="Cerrado", tube_entry__carried_to_period__isnull=True)
             .select_related(
                 "goal",
                 "goal__period",
@@ -678,7 +735,7 @@ class PendingTransferExecuteView(LoginRequiredMixin, ModulePermissionMixin, View
     action = "edit"
 
     def post(self, request, task_id):
-        tarea = get_object_or_404(tareas_del_alcance(request), pk=task_id)
+        tarea = get_object_or_404(tareas_del_alcance(request), pk=task_id, tube_entry__carried_to_period__isnull=True)
 
         # Validar estado origen
         if tarea.status not in ("Pendiente", "En Progreso"):
@@ -794,11 +851,12 @@ class TaskReassignView(LoginRequiredMixin, ModulePermissionMixin, View):
     module = "tasks"
     action = "edit"
 
+    @transaction.atomic
     def post(self, request, task_id):
         from operaciones.models import TaskReassignment
 
         tarea = get_object_or_404(
-            tareas_del_alcance(request).select_related("goal", "assigned_to__user"), pk=task_id,
+            tareas_del_alcance(request).select_for_update(), pk=task_id,
         )
         motivo = request.POST.get("reason", "")
         notas = " ".join((request.POST.get("notes") or "").split())[:500]
@@ -826,6 +884,7 @@ class TaskReassignView(LoginRequiredMixin, ModulePermissionMixin, View):
                     )
                 tarea.assigned_to = nuevo
                 tarea.save(update_fields=["assigned_to", "updated_at"])
+                TubeEntry.objects.filter(source_task=tarea).update(responsible=nuevo)
             audit(
                 request, "edit", module="tasks", object_repr=f"Tarea {tarea.code}",
                 detail=(f"Reasignada {anterior.full_name if anterior else 'sin responsable'} → "

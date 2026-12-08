@@ -2,15 +2,16 @@
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.paginator import Paginator
 from django.db.models import Q
 from django.shortcuts import redirect
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 
 from operaciones.calculos import periodo_vigente
-from operaciones.models import Attention
-from operaciones.periodos import TUBO_ABIERTO, periodo_anterior, tubos_originados_en
-from operaciones.rules import day_bounds
+from operaciones.models import Attention, PeriodTransfer
+from operaciones.periodos import TUBO_ABIERTO, atenciones_del_periodo, periodo_anterior, tubos_del_periodo
 from sgr_core.models import Period
 
 from . import access
@@ -28,7 +29,7 @@ def active_delegation_id(request):
     return getattr(delegation, "pk", None)
 
 
-def _requested_period(value):
+def requested_period(value):
     if value and len(str(value)) <= 19 and str(value).isascii() and str(value).isdigit():
         pk = int(value)
         if pk <= 2**63 - 1:
@@ -40,11 +41,11 @@ def active_period(request):
     if not hasattr(request, "_sgr_period"):
         route = getattr(request, "resolver_match", None)
         parameter = LEGACY_PARAMS.get(route.url_name) if route else None
-        selected = _requested_period(request.GET.get(parameter)) if parameter else None
+        selected = requested_period(request.GET.get(parameter)) if parameter else None
         if selected is not None:
             request.session[SESSION_KEY] = selected.pk
         request._sgr_period = (
-            selected or _requested_period(request.session.get(SESSION_KEY))
+            selected or requested_period(request.session.get(SESSION_KEY))
             or periodo_vigente(timezone.localdate())
         )
     return request._sgr_period
@@ -52,21 +53,22 @@ def active_period(request):
 
 class SwitchPeriodView(LoginRequiredMixin, View):
     def post(self, request):
-        period = _requested_period(request.POST.get("period"))
+        period = requested_period(request.POST.get("period"))
         if period is None:
             messages.error(request, "El período seleccionado no está disponible.")
         else:
             request.session[SESSION_KEY] = period.pk
+        target = request.POST.get("next", "")
+        if target.startswith("/") and url_has_allowed_host_and_scheme(target, allowed_hosts=set()):
+            return redirect(target)
         return redirect("home")
 
 
 def _own_filters(period):
-    start, _ = day_bounds(period.start_date)
-    _, end = day_bounds(period.end_date)
     return {
-        "tasks": Q(goal__period=period),
-        "attentions": Q(created_at__gte=start, created_at__lt=end),
-        "tubes": tubos_originados_en(period),
+        "tasks": Q(tube_entry__carried_to_period=period) | Q(tube_entry__carried_to_period__isnull=True, goal__period=period),
+        "attentions": atenciones_del_periodo(period),
+        "tubes": tubos_del_periodo(period),
     }
 
 
@@ -115,3 +117,11 @@ def operational_records(request):
                 )
     request._sgr_operational_records = records
     return records
+
+
+def transfer_history(request, module):
+    period = active_period(request)
+    scoped = _operational_querysets(request)[module]
+    lookup = {"tasks": "tube__source_task__in", "tubes": "tube__in", "attentions": "attention__in"}[module]
+    history = PeriodTransfer.objects.filter(origin=period, **{lookup: scoped}).select_related("destination")
+    return Paginator(history, 30).get_page(request.GET.get("historial"))

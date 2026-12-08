@@ -115,6 +115,11 @@ def get_role(user):
     )
 
 
+def can_review_activities(user):
+    role = get_role(user)
+    return bool(role and (role.is_virtual or role.code in ("ROL01", "ROL02")))
+
+
 def has_permission(user, module, action):
     """True si el usuario tiene el permiso (módulo, acción)."""
     role = get_role(user)

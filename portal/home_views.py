@@ -6,6 +6,8 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from operaciones.models import Attention
+from operaciones.periodos import atenciones_ingresadas_en
+from .crud.attentions import attentions_scope
 from sgr_core.roles import ACTIONS
 
 from . import access
@@ -40,15 +42,11 @@ class HomeView(LoginRequiredMixin, TemplateView):
         attentions = operational_records(self.request)["attentions"]
         if not info.can("attentions", "view"):
             attentions = attentions.none()
-        registered = attentions.count()
+        ingresos = attentions_scope(self.request, Attention.alive.all()) if info.can("attentions", "view") else Attention.alive.none()
+        registered = (ingresos.filter(atenciones_ingresadas_en(periodo)) if periodo else ingresos).count()
         in_progress = attentions.filter(status=Attention.AttentionStatus.IN_PROGRESS).count()
 
-        if info.can("users", "view"):
-            third_label = "Usuarios activos"
-            third_value = access.visible_users(user).filter(is_active=True).count()
-        else:
-            third_label = "Atenciones resueltas"
-            third_value = attentions.filter(status=Attention.AttentionStatus.RESOLVED).count()
+        resolved = attentions.filter(status=Attention.AttentionStatus.RESOLVED).count()
 
         cards = []
         for module in MODULE_ORDER:
@@ -89,8 +87,8 @@ class HomeView(LoginRequiredMixin, TemplateView):
             "scope_text": SCOPE_TEXT.get(info.role.scope, "") if info.role else "",
             "stat_registered": registered,
             "stat_in_progress": in_progress,
-            "stat_third_label": third_label,
-            "stat_third_value": third_value,
+            "stat_third_label": "Atenciones resueltas",
+            "stat_third_value": resolved,
             "cards": cards,
             "hidden_labels": ", ".join(hidden),
         })

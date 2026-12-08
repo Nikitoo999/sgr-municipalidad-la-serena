@@ -23,6 +23,7 @@
   <div class="stats" style="margin-top:12px">
     {% if kpis.atenciones is not None %}<div class="stat"><strong>{{ kpis.atenciones }}</strong><span>Atenciones en el período</span></div>{% endif %}
     {% if kpis.tubos_activos is not None %}<div class="stat"><strong>{{ kpis.tubos_activos }}</strong><span>Tubos activos (Ingresado / Pendiente / En proceso)</span></div>{% endif %}
+    <div class="stat"><strong>{{ kpis.pendientes }}</strong><span>Compromisos pendientes</span></div>
     <div class="stat"><strong>{{ kpis.prioritarios }}</strong><span>Compromisos prioritarios por traspaso</span></div>
     {% if not ritmo.sin_datos %}<div class="stat"><strong>{{ ritmo.real_pct }} %</strong><span>Cumplimiento {% if ritmo.alcance == 'equipo' %}del equipo {% endif %}vs. {{ ritmo.esperado_pct }} % esperado</span></div>{% endif %}
   </div>

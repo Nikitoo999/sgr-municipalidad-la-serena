@@ -1,0 +1,8 @@
+{% if transfer_history.object_list %}
+<section class="card">
+  <h2>Historial del período</h2>
+  <ul>{% for transfer in transfer_history %}<li><strong>{{ transfer.code }}</strong> · {{ transfer.description }} · Traspasado a {{ transfer.destination.name }}</li>{% endfor %}</ul>
+  {% if transfer_history.has_previous %}<a href="{% querystring historial=transfer_history.previous_page_number %}">Anterior</a>{% endif %}
+  {% if transfer_history.has_next %}<a href="{% querystring historial=transfer_history.next_page_number %}">Siguiente</a>{% endif %}
+</section>
+{% endif %}
