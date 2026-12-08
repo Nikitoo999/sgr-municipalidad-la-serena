@@ -22,6 +22,19 @@
 </form>
 </section>
 
+{% if institutional_goals or can_create_goal %}
+<section class="card" aria-labelledby="institutionalTitle">
+  <div class="titlebar"><h2 id="institutionalTitle">Plan institucional</h2>
+    {% if can_create_goal %}<a class="btn primary" href="{% url 'institutional_goal_create' %}">Nueva meta</a>{% endif %}
+  </div>
+  <ul>
+    {% for goal in institutional_goals %}
+    <li><a href="{% url 'institutional_goal_detail' goal.pk %}">{{ goal.name }}</a> · {{ goal.delegation.name }}{% if goal.deleted_at %} · Desactivada{% endif %}</li>
+    {% empty %}<li>Sin metas institucionales en este período.</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {% if not periodo %}
 <div class="state">
 <div class="ic">{% sgr_icon module_icon 24 %}</div>

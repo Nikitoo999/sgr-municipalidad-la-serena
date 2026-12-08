@@ -11,6 +11,7 @@ from operaciones.models import Employee, EmployeeDayOff
 from sgr_core.models import PositionItemGoal
 
 from . import access
+from .institutional_goals import scoped_goals
 from .period_context import active_period, available_periods
 from .access import ModulePermissionMixin
 from .modules import MODULE_ICONS, MODULE_LABELS
@@ -81,6 +82,8 @@ class GoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             "periodos": periodos,
             "periodo": periodo,
             "filas": filas,
+            "can_create_goal": access.get_access(self.request).can("goals", "create"),
+            "institutional_goals": scoped_goals(self.request).filter(period=periodo).select_related("delegation").order_by("name") if periodo else [],
             "sin_registros": not any(fila["items"] for fila in filas),
         })
         return context

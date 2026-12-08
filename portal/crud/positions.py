@@ -13,7 +13,7 @@ Las metas por cargo son comunes a todas las delegaciones: modificarlas exige
 el permiso de editar del módulo (superadministrador).
 """
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from django import forms
 from django.contrib import messages
@@ -21,6 +21,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils import timezone
 from django.views.generic import TemplateView
 
 from ..period_context import active_period
@@ -108,10 +109,10 @@ POSITIONS_MODULE = ModuleConfig(
 register_module(POSITIONS_MODULE)
 
 
-def _decimal(value):
+def _decimal(value, **limits):
     try:
-        return Decimal(str(value).replace(",", ".").strip())
-    except (InvalidOperation, ValueError):
+        return forms.DecimalField(decimal_places=2, **limits).clean(str(value or "").replace(",", ".").strip())
+    except forms.ValidationError:
         return None
 
 
@@ -147,7 +148,8 @@ class PositionGoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView)
         )
 
     def _can_edit(self):
-        return get_access(self.request).can("positions", "edit")
+        access = get_access(self.request)
+        return access.can("positions", "edit") and access.role.scope == "all"
 
     def get_context_data(self, **kwargs):
         if not hasattr(self, "position"):
@@ -175,11 +177,16 @@ class PositionGoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView)
         })
         return context
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         self._setup()
         if not self._can_edit():
             messages.error(request, "No tienes permiso para modificar metas.")
             return redirect(self._url())
+        if self.period is not None and str(self.period.pk) == request.POST.get("periodo"):
+            self.period = Period.alive.select_for_update().filter(pk=self.period.pk).first()
+        else:
+            self.period = None
         if self.period is None or self.period.status == "Cerrado":
             messages.error(request, "El período está cerrado: sus metas no se modifican (RN-013).")
             return redirect(self._url())
@@ -194,32 +201,42 @@ class PositionGoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView)
     def _save(self, request):
         goals = self._goals()
         errores, filas = [], []
+        weight_limits = {"min_value": 0, "max_value": 100, "max_digits": 5}
+        target_limits = {"min_value": 0, "max_digits": 10}
         for g in goals:
             if request.POST.get(f"delete_{g.pk}") == "1":
                 continue
-            peso, meta = _decimal(request.POST.get(f"weight_{g.pk}")), _decimal(request.POST.get(f"target_{g.pk}"))
+            peso = _decimal(request.POST.get(f"weight_{g.pk}"), **weight_limits)
+            meta = _decimal(request.POST.get(f"target_{g.pk}"), **target_limits)
             filas.append((g.item, peso, meta, g))
         presentes = {g.item_id for g in goals}
         for i in range(FILAS_NUEVAS):
             item_pk = request.POST.get(f"new_item_{i}") or ""
             if not item_pk:
                 continue
-            item = ProjectItem.alive.filter(pk=item_pk, status="Activo").first()
+            try:
+                item_id = forms.IntegerField(min_value=1, max_value=2**63 - 1).clean(item_pk)
+            except forms.ValidationError:
+                item_id = None
+            item = ProjectItem.alive.filter(pk=item_id, status="Activo").first()
             if item is None or item.pk in presentes:
                 errores.append("Hay un ítem nuevo repetido o no válido.")
                 continue
             presentes.add(item.pk)
-            filas.append((item, _decimal(request.POST.get(f"new_weight_{i}")),
-                          _decimal(request.POST.get(f"new_target_{i}")), None))
-        for item, peso, meta, _g in filas:
-            if peso is None or not (Decimal("0") <= peso <= Decimal("100")):
-                errores.append(f"{item.name}: el ponderador debe estar entre 0 y 100.")
-            if meta is None or meta < 0:
-                errores.append(f"{item.name}: la meta no puede ser negativa.")
+            filas.append((item, _decimal(request.POST.get(f"new_weight_{i}"), **weight_limits),
+                          _decimal(request.POST.get(f"new_target_{i}"), **target_limits), None))
+        for item, peso, meta, goal in filas:
+            if peso is None:
+                errores.append(f"{item.name}: el ponderador debe estar entre 0 y 100, con hasta dos decimales.")
+            permite_cero = item.code == "MTX05" or (goal is not None and goal.target_value == 0)
+            if meta is None or (meta == 0 and not permite_cero):
+                errores.append(f"{item.name}: ingresa una meta válida, mayor que cero si el ítem tiene meta fija.")
+            if item.code == "MTX06" and meta is not None and meta > 1:
+                errores.append(f"{item.name}: ingresa una proporción entre 0,01 y 1 (por ejemplo 0,80 para 80 %).")
         suma = sum((p for _i, p, _m, _g in filas if p is not None), Decimal("0"))
         motivo = " ".join((request.POST.get("motivo_excepcion") or "").split())[:300]
         excepcion = request.POST.get("excepcion") == "1"
-        if not errores and suma != 100 and not (excepcion and len(motivo) >= 10):
+        if filas and not errores and suma != 100 and not (excepcion and len(motivo) >= 10):
             errores.append(
                 f"Los ponderadores suman {suma} %: deben sumar 100 % (RN-001). Si es una excepción "
                 "formal, márcala e indica el motivo."
@@ -247,9 +264,10 @@ class PositionGoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView)
             for g in goals:
                 if g.item_id not in conservar:
                     cambios.append(f"-{g.item.code}")
-                    g.delete()
+                    g.deleted_at = timezone.now()
+                    g.save(update_fields=["deleted_at", "updated_at"])
         detalle = "; ".join(cambios) or "sin cambios"
-        if suma != 100:
+        if filas and suma != 100:
             detalle += f" · EXCEPCIÓN suma {suma}%: {motivo}"
         audit(request, "edit", module="positions", object_repr=f"{self.position.name} · {self.period.name}",
               detail=detalle)
