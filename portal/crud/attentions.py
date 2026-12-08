@@ -53,7 +53,7 @@ from ..access import (
     get_active_delegation,
     get_role,
 )
-from ..period_context import active_period, operational_records
+from ..period_context import active_period, operational_records, transfer_history
 from ..audit import audit
 from .config import CELL_DELEGATION, CELL_STATUS, ColumnSpec, ModuleConfig, register_module
 from .forms import AttentionForm, FollowUpForm
@@ -551,6 +551,7 @@ class AttentionListView(CrudListView):
         config = self.config
         request = self.request
 
+        context["transfer_history"] = transfer_history(self.request, "attentions")
         queryset, params = attentions_listing_queryset(request, config, self.list_params or {})
         context.update(paginate_listing(config, queryset, params, LIST_STATE_KEYS))
 
@@ -559,6 +560,7 @@ class AttentionListView(CrudListView):
         page_objects = list(context["page_obj"].object_list)
         closed = rules.closed_pairs(page_objects)
         for row, obj in zip(context["rows"], page_objects):
+            row["priority"] = obj.priority
             row["locked"] = (
                 obj.delegation_id, rules.week_start(rules.local_day(obj.created_at)),
             ) in closed
@@ -670,6 +672,8 @@ class AttentionCreateView(_AttentionFormContext, CrudCreateView):
             limit_error = rules.daily_limit_error(user, lock=True)
             if not limit_error:
                 obj = form.save(commit=False)
+                from operaciones.calculos import periodo_vigente
+                obj.intake_period = periodo_vigente(timezone.localdate(), lock=True)
                 obj.responsible = user
                 # No suman los ingresos del rol Delegado ni las gestiones
                 # preparatorias (sub atención marcada "no suma puntaje").

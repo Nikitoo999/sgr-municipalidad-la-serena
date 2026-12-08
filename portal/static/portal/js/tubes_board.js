@@ -73,6 +73,7 @@
   }
 
   function openClose(card) {
+    if (card.dataset.taskDetail) { window.location.assign(card.dataset.taskDetail); return; }
     var dialog = document.getElementById('tubeCloseModal');
     var form = document.getElementById('tubeCloseForm');
     if (!dialog || !form || !window.SGRModal) return;

@@ -169,6 +169,7 @@ class RolePermission(BaseModel):
         return f"{self.role.code}: {self.module}.{self.action}"
 
 class Period(BaseModel):
+    activated_at = models.DateTimeField(null=True, blank=True, editable=False)
     name = models.CharField(max_length=30, verbose_name="Nombre del Período")
     start_date = models.DateField(verbose_name="Fecha Inicio")
     end_date = models.DateField(verbose_name="Fecha Fin")

@@ -138,7 +138,7 @@
     <div class="tb-cards">
       {% for e in col.tarjetas %}
       <article class="tb-card" id="tube-{{ e.pk }}" data-id="{{ e.pk }}" data-code="{{ e.code }}"
-               data-status-url="{% url 'tube_status' e.pk %}" data-close-url="{% url 'tube_close' e.pk %}"
+               {% if e.source_task_id %}data-task-detail="{% url 'tube_detail' e.pk %}"{% endif %} data-status-url="{% url 'tube_status' e.pk %}" data-close-url="{% url 'tube_close' e.pk %}"
                {% if can_edit and e.status != 'done' %}draggable="true"{% endif %}>
         <div class="tb-card-top">
           <span class="tb-code">{{ e.code }}</span>
@@ -146,6 +146,7 @@
           {% if e.letter_number %}<span class="tb-tag">Carta {{ e.letter_number }}</span>{% endif %}
         </div>
         <h3>{{ e.title }}</h3>
+        {% if e.source_task_id %}<p>{{ e.approved_activities }} de {{ e.total_activities }} actividades aprobadas</p>{% endif %}
         <p class="ln"><strong>Solicitante:</strong> {{ e.requester }}</p>
         {% if e.support_area %}<p class="ln apoyo"><strong>Apoyo:</strong> {{ e.support_area }}</p>{% endif %}
         {% if not e.has_contact %}<p class="warn">Sin teléfono del solicitante: no suma puntaje</p>{% endif %}
@@ -241,14 +242,14 @@
             </select>
             <button class="btn soft" type="submit">Cambiar</button>
         </form>
-        <form method="post" action="{% url 'tube_close' e.pk %}" enctype="multipart/form-data"
+        {% if e.source_task_id %}<a href="{% url 'tube_detail' e.pk %}">Revisar actividades</a>{% else %}<form method="post" action="{% url 'tube_close' e.pk %}" enctype="multipart/form-data"
                 style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ volver }}">
             <input class="in" type="file" name="proof_image" accept="image/*" required aria-label="Foto de respaldo de {{ e.code }}">
             <input class="in" name="code" maxlength="8" required placeholder="Código en la foto" style="width:150px">
             <button class="btn primary" type="submit">Cerrar</button>
-        </form>
+        </form>{% endif %}
         {% else %}
         Cerrada
         {% endif %}
@@ -390,6 +391,7 @@ Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}
   </div>
 </div>
 {% endif %}
+{% include "portal/transfer_history.html" %}
 {% endblock %}
 
 {% block scripts %}

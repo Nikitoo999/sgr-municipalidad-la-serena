@@ -92,8 +92,13 @@ class Activity(BaseModel):
     related_name="activities", verbose_name="Ítem de la matriz",
     )
 
+    approved_period = models.ForeignKey(Period, on_delete=models.PROTECT, null=True, blank=True, editable=False)
+    credited_employee = models.ForeignKey("Employee", on_delete=models.PROTECT, null=True, blank=True, editable=False)
+    approved_on = models.DateField(null=True, blank=True, editable=False)
+
     class Status(models.TextChoices):
-        PENDING = "Pendiente", "Pendiente"
+        PENDING = "Pendiente", "Ingresada"
+        IN_PROGRESS = "En proceso", "En proceso"
         DONE = "Realizada", "Realizada"
 
     status = models.CharField(
@@ -111,15 +116,20 @@ class Activity(BaseModel):
         return self.name
 
     @property
+    def code(self):
+        return f"ACT-{self.pk:06d}"
+
+    @property
     def has_contact(self):
         """Tiene nombre y teléfono del usuario (punto 2 del nuevo requerimiento)."""
         return bool(self.contact_name.strip() and self.contact_phone.strip())
 
 def evidence_upload_to(instance, filename):
-    """Guarda la evidencia bajo el código de su tarea: evidencias/TAR-00012/archivo."""
-    return f"evidencias/{instance.activity.task.code}/{filename}"
+    """Agrupa por tarea e identifica el archivo con el código de actividad."""
+    return _code_prefixed_path(f"evidencias/{instance.activity.task.code}", instance.activity.code, filename)
 
 class Evidence(BaseModel):
+    submitted_by = models.ForeignKey("Employee", on_delete=models.PROTECT, null=True, blank=True, editable=False)
     activity = models.ForeignKey(Activity, on_delete=models.CASCADE, related_name="evidences", verbose_name="Actividad Respaldada")
     image_url = models.CharField(max_length=255, blank=True, default="", verbose_name="URL de Imagen/Archivo")
     file = models.FileField(
@@ -439,6 +449,10 @@ class Attention(BaseModel):
     )
     validated_at = models.DateTimeField(null=True, blank=True, verbose_name="Fecha de validación")
     validation_notes = models.TextField(blank=True, default="", verbose_name="Observación del verificador")
+    intake_period = models.ForeignKey(Period, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    carried_to_period = models.ForeignKey(
+        Period, on_delete=models.PROTECT, null=True, blank=True, related_name="carried_attentions",
+    )
     priority = models.BooleanField(default=False, verbose_name="Prioritaria (traspaso de trimestre)")
     priority_reason = models.CharField(max_length=150, blank=True, default="", verbose_name="Motivo de la prioridad")
 
@@ -498,6 +512,8 @@ class Attention(BaseModel):
     @property
     def status_display(self):
         """Estado en texto (Ingresada/En gestión/Resuelta/Sin resolver)."""
+        if self.carried_to_period_id and self.status == self.AttentionStatus.RECEIVED:
+            return "Pendiente"
         return self.get_status_display()
 
     @property
@@ -553,6 +569,10 @@ class Attention(BaseModel):
         el número ya existe: así el archivo queda como ``ATN-0001_foto.jpg``.
         """
         creating = self._state.adding
+        if self.priority and self.status in (self.AttentionStatus.RESOLVED, self.AttentionStatus.UNRESOLVED):
+            self.priority = False
+            if kwargs.get("update_fields") and "status" in kwargs["update_fields"]:
+                kwargs["update_fields"] = set(kwargs["update_fields"]) | {"priority"}
         pending_files = {}
         if creating:
             for name in self.FILE_FIELDS:
@@ -722,8 +742,9 @@ class TubeEntry(BaseModel):
     )
     priority = models.BooleanField(default=False, verbose_name="Prioritaria (traspaso de trimestre)")
     priority_reason = models.CharField(max_length=150, blank=True, default="", verbose_name="Motivo de la prioridad")
+    intake_period = models.ForeignKey(Period, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     carried_to_period = models.ForeignKey(
-        Period, on_delete=models.SET_NULL, null=True, blank=True,
+        Period, on_delete=models.PROTECT, null=True, blank=True,
         related_name="carried_tube_entries", verbose_name="Traspasada al período",
     )
 
@@ -886,6 +907,8 @@ class TubeStatusChange(BaseModel):
 
 
 class Notice(BaseModel):
+    recipient = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name="personal_notices")
+
     """Aviso visible en la barra superior (p. ej., traspaso de trimestre)."""
 
     class Kind(models.TextChoices):
@@ -974,3 +997,22 @@ class RecordComment(BaseModel):
     @property
     def created_at_display(self):
         return timezone.localtime(self.created_at).strftime("%d-%m-%Y %H:%M")
+
+
+class PeriodTransfer(models.Model):
+    """Registro histórico del compromiso al salir del período de origen."""
+
+    tube = models.ForeignKey(TubeEntry, on_delete=models.SET_NULL, null=True, related_name="period_transfers")
+    attention = models.ForeignKey(Attention, on_delete=models.SET_NULL, null=True, related_name="period_transfers")
+    origin = models.ForeignKey(Period, on_delete=models.PROTECT, related_name="outgoing_transfers")
+    destination = models.ForeignKey(Period, on_delete=models.PROTECT, related_name="incoming_transfers")
+    delegation = models.ForeignKey(Delegation, on_delete=models.PROTECT)
+    code = models.CharField(max_length=32)
+    description = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["origin", "code"], name="unique_period_transfer_code"),
+        ]
+        ordering = ["-created_at", "-pk"]
