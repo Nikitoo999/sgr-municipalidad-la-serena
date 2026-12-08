@@ -1,16 +1,14 @@
 """Metas por funcionario: asignación según cargo y trimestre (3.4)."""
-from collections import defaultdict
 from decimal import Decimal
 
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Prefetch
+from django.db.models import OuterRef, Prefetch, Q, Subquery
 from django.views.generic import TemplateView
 
 from operaciones.calculos import CODIGO_ITEM_TUBO, dias_habiles, dias_libres, factor_ajuste, meta_ajustada_item
-from operaciones.metas import con_asignaciones, metas_del_funcionario
-from operaciones.models import Employee, EmployeeDayOff
+from operaciones.metas import con_asignaciones, matrices_del_periodo, metas_del_funcionario
+from operaciones.models import Employee, EmployeeDayOff, EmployeeGoalAssignment
 from operaciones.resultados_metas import cargar_resultado, cierre_de_metas, con_resultados_cerrados
-from sgr_core.models import PositionItemGoal
 
 from . import access
 from .goal_assignments import can_assign_goals
@@ -33,15 +31,28 @@ def funcionarios_del_alcance(request, period=None, *, comparar=False):
     delegation_ids = None if active == access.ALL_DELEGATIONS else [active.pk]
     if comparar and role.scope in ("all", "authorized"):
         delegation_ids = None if role.scope == "all" else [d.pk for d in access.allowed_delegations(request.user)]
+    if period and role.scope == "own_records":
+        delegation_ids = None
     if snapshot:
         filters = {"goal_results__snapshot": snapshot}
         if delegation_ids is not None:
             filters["goal_results__delegation_id__in"] = delegation_ids
         qs = con_resultados_cerrados(qs.filter(**filters), snapshot)
     else:
-        qs = qs.filter(deleted_at__isnull=True, user__is_active=True, position__isnull=False)
-        if delegation_ids is not None:
-            qs = qs.filter(delegation_id__in=delegation_ids)
+        qs = qs.filter(deleted_at__isnull=True, user__is_active=True)
+        if period:
+            assigned = EmployeeGoalAssignment.alive.filter(period=period, employee_id=OuterRef("pk"))
+            qs = qs.annotate(assigned_delegation=Subquery(assigned.order_by("pk").values("delegation_id")[:1]))
+            qs = qs.filter(Q(position__isnull=False) | Q(assigned_delegation__isnull=False))
+            if delegation_ids is not None:
+                qs = qs.filter(
+                    Q(assigned_delegation__in=delegation_ids)
+                    | Q(assigned_delegation__isnull=True, delegation_id__in=delegation_ids)
+                )
+        else:
+            qs = qs.filter(position__isnull=False)
+            if delegation_ids is not None:
+                qs = qs.filter(delegation_id__in=delegation_ids)
     if role.scope == "own_records":
         qs = qs.filter(user_id=request.user.pk)
     return qs.order_by("position__code", "user__first_name", "user__last_name")
@@ -60,15 +71,17 @@ def _goal_row(employee, period, total_habiles, matrices, snapshot):
         libres, asignado = result["libres"], result["asignado"]
     else:
         factor = factor_ajuste(employee, period)
-        goals = metas_del_funcionario(employee, period, matrices=matrices, delegation_id=employee.delegation_id)
+        goals = metas_del_funcionario(employee, period, matrices=matrices)
         items = [
             {"nombre": goal.item.name, "peso": goal.weight, "meta": goal.target_value,
              "ajustada": meta_ajustada_item(goal, factor), "es_tubo": goal.item.code == CODIGO_ITEM_TUBO}
             for goal in goals
         ]
-        delegation, position = employee.delegation.name, employee.position_label
+        assignment = next(iter(employee.period_goal_assignments), None)
+        delegation = assignment.delegation.name if assignment else employee.delegation.name
+        position = assignment.position.name if assignment else employee.position_label
         libres = len(dias_libres(employee, period))
-        asignado = any(g.delegation_id == employee.delegation_id for g in employee.period_goal_assignments)
+        asignado = assignment is not None
     suma = sum((item["peso"] for item in items), Decimal("0"))
     for item in items:
         if item["es_tubo"]:
@@ -91,16 +104,10 @@ class GoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         periodos = available_periods()
         periodo = active_period(self.request)
 
-        metas = defaultdict(list)
         filas = []
         if periodo:
             snapshot = cierre_de_metas(periodo)
-            goals = PositionItemGoal.objects.filter(
-                period=periodo, deleted_at__isnull=True,
-            ).select_related("item").order_by("item__code")
-            for goal in goals:
-                metas[goal.position_id].append(goal)
-
+            metas = None if snapshot else matrices_del_periodo(periodo)
             total_habiles = len(dias_habiles(periodo.start_date, periodo.end_date))
             employees = funcionarios_del_alcance(self.request, periodo)
             if not snapshot:

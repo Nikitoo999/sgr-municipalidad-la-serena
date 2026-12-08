@@ -5,6 +5,17 @@
 <nav class="crumbs" aria-label="Ruta">Gestión municipal / Inicio</nav>
 <div class="titlebar"><h1>Hola, {{ first_name }}</h1></div>
 <p>{{ context_text }} Tu perfil es <strong>{{ sgr_role.name }}</strong> ({{ scope_text }}).</p>
+{% if dashboard_periods %}
+<form method="get" action="{% url 'home' %}" class="dashboard-period">
+  <label for="dashboardPeriod">Período del tablero</label>
+  <select id="dashboardPeriod" name="periodo" class="in">
+    {% for period in dashboard_periods %}
+    <option value="{{ period.pk }}"{% if period.pk == ritmo.periodo.pk %} selected{% endif %}>{{ period.name }} · {{ period.status }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn soft">Aplicar</button>
+</form>
+{% endif %}
 <div class="stats">
   <div class="stat"><strong>{{ stat_registered }}</strong><span>Atenciones registradas</span></div>
   <div class="stat"><strong>{{ stat_in_progress }}</strong><span>Atenciones en gestión</span></div>
@@ -18,12 +29,13 @@
 <section class="card" aria-labelledby="ritmoTitle" style="margin-top:16px">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
     <h2 id="ritmoTitle" style="margin:0">Ritmo del período · {{ ritmo.periodo.name }}</h2>
-    <a class="btn soft btn-sm" href="{% url 'reports_charts' %}">Ver gráficos y ritmo</a>
+    {% if can_view_reports %}<a class="btn soft btn-sm" href="{% url 'reports_charts' %}">Ver gráficos y ritmo</a>{% endif %}
   </div>
   <div class="stats" style="margin-top:12px">
     {% if kpis.atenciones is not None %}<div class="stat"><strong>{{ kpis.atenciones }}</strong><span>Atenciones en el período</span></div>{% endif %}
     {% if kpis.tubos_activos is not None %}<div class="stat"><strong>{{ kpis.tubos_activos }}</strong><span>Tubos activos (Ingresado / Pendiente / En proceso)</span></div>{% endif %}
     <div class="stat"><strong>{{ kpis.prioritarios }}</strong><span>Compromisos prioritarios por traspaso</span></div>
+    {% if dashboard_scope == 'all' %}<div class="stat"><strong>{{ ritmo.periodo.status }}</strong><span>Estado del período de medición</span></div>{% endif %}
     {% if not ritmo.sin_datos %}<div class="stat"><strong>{{ ritmo.real_pct }} %</strong><span>Cumplimiento {% if ritmo.alcance == 'equipo' %}del equipo {% endif %}vs. {{ ritmo.esperado_pct }} % esperado</span></div>{% endif %}
   </div>
   <p style="margin-top:12px">Día hábil <strong>{{ ritmo.dia_actual }}</strong> de {{ ritmo.dias_totales }} del trimestre · quedan {{ ritmo.quedan }} días hábiles.
@@ -43,6 +55,7 @@
   {% endif %}
 </section>
 {% endif %}
+{% include 'portal/dashboard_goals.html' %}
 <h2 class="sec">Accesos de tu perfil</h2>
 <div class="mgrid">
   {% for item in cards %}

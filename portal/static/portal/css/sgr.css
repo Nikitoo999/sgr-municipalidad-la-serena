@@ -164,6 +164,13 @@ a{color:var(--muni)}
 .nav a{display:flex;align-items:center;gap:10px;padding:10px 14px;margin-bottom:4px;border-radius:8px;color:var(--muted);text-decoration:none;font-weight:500;border-left:4px solid transparent}
 .nav a:hover{background:#f1f2f4;color:var(--ink)}
 .nav a[aria-current=page]{background:var(--muni-tint);color:var(--muni);font-weight:700;border-left-color:var(--muni)}
+.nav-section summary{display:flex;align-items:center;gap:10px;padding:10px 14px 10px 18px;margin-bottom:4px;border-radius:8px;color:var(--muted);cursor:pointer;list-style:none}
+.nav-section summary::-webkit-details-marker{display:none}
+.nav-section summary:hover,.nav-section[open]>summary{background:var(--muni-tint);color:var(--muni)}
+.nav-section a{margin-left:12px;font-size:.9em}
+.nav-caret{margin-left:auto;width:.45em;height:.45em;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg)}
+.nav-section[open] .nav-caret{transform:rotate(45deg)}
+.nav-section summary:focus-visible,.nav a:focus-visible{outline:2px solid var(--muni);outline-offset:-2px}
 main{padding:24px 32px 40px;min-width:0;outline:none}
 .crumbs{color:var(--muted);margin-bottom:6px}
 .titlebar{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:16px}
@@ -183,6 +190,14 @@ main{padding:24px 32px 40px;min-width:0;outline:none}
 .mcard .mt b{display:block;font-size:15px;color:var(--ink)}
 .mcard .mt span{color:var(--muted);font-size:13px}
 h2.sec{font-size:18px;margin-top:8px}
+.dashboard-period{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0}
+.dashboard-period select{min-height:38px;max-width:100%;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#fff;color:var(--ink)}
+.dashboard-panel{margin:16px 0}
+.dashboard-panel h2{color:var(--muni);margin:0 0 10px}
+.dashboard-panel .tablewrap{overflow:auto}
+.dashboard-panel table{width:100%;border-collapse:collapse;text-align:left}
+.dashboard-panel th,.dashboard-panel td{padding:10px 12px;border-bottom:1px solid var(--line)}
+.dashboard-panel thead{background:var(--muni-tint)}
 
 /* ==================== Estados ==================== */
 .state{background:#fff;border:1px dashed #c6ccd4;border-radius:10px;padding:40px 24px;text-align:center}
@@ -194,8 +209,8 @@ h2.sec{font-size:18px;margin-top:8px}
 
 @media (max-width:900px){
   .shell{grid-template-columns:1fr}
-  .side{position:fixed;left:0;top:var(--header-h);bottom:0;height:auto;width:var(--side-w);transform:translateX(-100%);transition:transform .2s;z-index:25;overflow:auto;box-shadow:6px 0 24px rgba(0,0,0,.12)}
-  body.nav-open .side{transform:none}
+  .side{position:fixed;left:0;top:var(--header-h);bottom:0;height:auto;width:var(--side-w);visibility:hidden;transform:translateX(-100%);transition:transform .2s;z-index:25;overflow:auto;box-shadow:6px 0 24px rgba(0,0,0,.12)}
+  body.nav-open .side{visibility:visible;transform:none}
   .menu-btn{display:inline-flex}
   .side-who{display:block}
   main{padding:18px 16px 40px}
@@ -207,6 +222,7 @@ h2.sec{font-size:18px;margin-top:8px}
   .out{padding:0;width:38px}
   .titlebar h1{font-size:22px}
 }
+@media (prefers-reduced-motion:reduce){.side{transition:none}}
 @media (max-width:560px){.dpill select,.dpill .dp-tx{max-width:150px;font-size:13px}.brand-tx small{display:none}}
 
 /* ==================== Responsive ==================== */

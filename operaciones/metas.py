@@ -1,5 +1,7 @@
 """Asignación y selección de la matriz que utiliza el motor de cumplimiento."""
 
+from collections import defaultdict
+
 from django.db import transaction
 from django.db.models import Prefetch
 
@@ -15,6 +17,13 @@ def con_asignaciones(employees, period):
     return employees.prefetch_related(Prefetch(
         "goal_assignments", queryset=asignaciones_del_periodo(period), to_attr="period_goal_assignments",
     ))
+
+
+def matrices_del_periodo(period):
+    matrices = defaultdict(list)
+    for goal in PositionItemGoal.alive.filter(period=period).select_related("item").order_by("item__code"):
+        matrices[goal.position_id].append(goal)
+    return matrices
 
 
 def metas_del_funcionario(employee, period, *, delegation_id=None, matrices=None):

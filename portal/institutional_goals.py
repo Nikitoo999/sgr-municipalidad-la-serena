@@ -77,7 +77,8 @@ class InstitutionalGoalView(LoginRequiredMixin, access.ModulePermissionMixin, Te
     def get_context_data(self, **kwargs):
         info = access.get_access(self.request)
         return super().get_context_data(
-            can_edit_goal=info.can("goals", "edit"), can_disable_goal=info.can("goals", "delete"), **kwargs,
+            active_module="goals", can_edit_goal=info.can("goals", "edit"),
+            can_disable_goal=info.can("goals", "delete"), **kwargs,
         )
 
     def _goal(self):

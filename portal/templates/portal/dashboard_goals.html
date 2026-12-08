@@ -1,0 +1,72 @@
+{% if dashboard_comparison %}
+<section class="card dashboard-panel" aria-labelledby="delegationsTitle">
+  <h2 id="delegationsTitle">{% if dashboard_scope == 'all' %}Estado de metas por delegación{% else %}Comparación de delegaciones{% endif %}</h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th scope="col">Delegación</th><th scope="col">Funcionarios evaluables</th><th scope="col">Con metas</th><th scope="col">Cumplimiento medio</th><th scope="col">Avance esperado</th></tr></thead>
+      <tbody>
+        {% for row in dashboard_comparison %}
+        <tr>
+          <th scope="row">{{ row.name }}</th><td>{{ row.employees }}</td><td>{{ row.evaluated }}</td>
+          <td>{% if row.evaluated %}{{ row.actual|floatformat:1 }} %{% else %}—{% endif %}</td>
+          <td>{% if row.evaluated %}{{ row.expected|floatformat:1 }} %{% else %}—{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if dashboard_scope == 'own_delegation' and ritmo and can_view_achievements %}
+<section class="card dashboard-panel" aria-labelledby="teamTitle">
+  <div class="titlebar"><h2 id="teamTitle">Metas del equipo</h2><a class="btn soft btn-sm" href="{% url 'achievements' %}">Ver cumplimiento</a></div>
+  {% if ritmo.filas %}
+  <div class="tablewrap"><table>
+    <thead><tr><th scope="col">Funcionario</th><th scope="col">Cargo</th><th scope="col">Metas</th><th scope="col">Cumplimiento</th></tr></thead>
+    <tbody>
+      {% for row in ritmo.filas %}
+      <tr>
+        <th scope="row">{{ row.employee.full_name }}</th><td>{{ row.position_name }}</td><td>{{ row.result.items|length }}</td>
+        <td>{% if row.result.items %}{{ row.result.porcentaje|floatformat:1 }} %{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="meta">Sin funcionarios evaluables en este período.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if dashboard_scope == 'own_records' and ritmo and can_view_achievements %}
+<section class="card dashboard-panel" aria-labelledby="personalGoalsTitle">
+  <div class="titlebar"><h2 id="personalGoalsTitle">Mis metas</h2><a class="btn soft btn-sm" href="{% url 'achievements' %}">Ver cumplimiento</a></div>
+  {% if ritmo.sin_datos %}
+  <p class="meta">Sin metas para el período seleccionado.</p>
+  {% else %}
+  <div class="tablewrap"><table>
+    <thead><tr><th scope="col">Ítem</th><th scope="col">Meta ajustada</th><th scope="col">Logrado</th><th scope="col">Puntos</th></tr></thead>
+    <tbody>
+      {% for item in ritmo.cumplimientos.0.items %}
+      <tr>
+        <th scope="row">{{ item.item.name }}</th>
+        <td>{% if item.es_tubo %}{{ item.meta_txt }}{% else %}{{ item.meta }}{% endif %}</td>
+        <td>{% if item.es_tubo %}{{ item.logrado_txt }}{% else %}{{ item.logrado }}{% endif %}</td>
+        <td>{{ item.puntaje }} / {{ item.peso }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if dashboard_commitments %}
+<section class="card dashboard-panel" aria-labelledby="commitmentsTitle">
+  <div class="titlebar"><h2 id="commitmentsTitle">Mis compromisos abiertos ({{ dashboard_commitments.count }})</h2><a class="btn soft btn-sm" href="{% url 'tubes' %}">Ver compromisos</a></div>
+  <ul>
+    {% for entry in dashboard_commitments.entries %}
+    <li><a href="{% url 'tube_detail' entry.pk %}">{{ entry.title }}</a> · {{ entry.get_status_display }}{% if entry.due_date %} · {{ entry.due_date|date:"d-m-Y" }}{% endif %}</li>
+    {% empty %}<li>Sin compromisos abiertos en este período.</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}

@@ -6,10 +6,11 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from operaciones.models import Attention
+from operaciones.periodos import TUBO_ABIERTO
 from sgr_core.roles import ACTIONS
 
 from . import access
-from .period_context import operational_records
+from .period_context import available_periods, operational_records
 from .access import ModulePermissionMixin
 from .modules import MODULE_DESCRIPTIONS, MODULE_ICONS, MODULE_LABELS, MODULE_ORDER, MODULE_URL_NAMES
 
@@ -76,16 +77,31 @@ class HomeView(LoginRequiredMixin, TemplateView):
             context_text = ""
 
         full_name = user.get_full_name() or user.username
-        from .dashboard import kpis, ritmo_del_periodo
+        from .dashboard import comparacion_delegaciones, kpis, ritmo_del_periodo
 
-        ritmo = ritmo_del_periodo(self.request)
+        ritmo = ritmo_del_periodo(self.request, comparar=True)
+        scope = info.role.scope if info.role else ""
+        period = ritmo["periodo"] if ritmo else None
+        comparison = []
+        if ritmo and scope in ("all", "authorized") and info.can("achievements", "view"):
+            comparison = comparacion_delegaciones(self.request, ritmo["filas"])
+        commitments = None
+        if period and scope == "own_records" and info.can("achievements", "view"):
+            records = operational_records(self.request)["tubes"].filter(status__in=TUBO_ABIERTO)
+            commitments = {"count": records.count(), "entries": list(records.order_by("due_date", "pk")[:5])}
         context.update({
             "ritmo": ritmo,
-            "kpis": kpis(self.request, ritmo["periodo"] if ritmo else None),
+            "kpis": kpis(self.request, period),
+            "dashboard_scope": scope,
+            "dashboard_periods": available_periods(),
+            "dashboard_comparison": comparison,
+            "dashboard_commitments": commitments,
+            "can_view_reports": info.can("reports", "view"),
+            "can_view_achievements": info.can("achievements", "view"),
             "active_module": "home",
             "first_name": full_name.split()[0],
             "context_text": context_text,
-            "scope_text": SCOPE_TEXT.get(info.role.scope, "") if info.role else "",
+            "scope_text": SCOPE_TEXT.get(scope, ""),
             "stat_registered": registered,
             "stat_in_progress": in_progress,
             "stat_third_label": third_label,

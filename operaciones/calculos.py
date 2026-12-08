@@ -291,7 +291,7 @@ def meta_ajustada_item(goal, factor):
     return meta_ajustada(goal.target_value, factor)
 
 
-def calcular_cumplimiento(employee, period, hoy=None, *, delegation_id=None, tubos=None):
+def calcular_cumplimiento(employee, period, hoy=None, *, delegation_id=None, tubos=None, matrices=None):
     """Cumplimiento de un funcionario en un trimestre, ítem por ítem."""
     hoy = hoy or timezone.localdate()
     resultado = {
@@ -308,7 +308,7 @@ def calcular_cumplimiento(employee, period, hoy=None, *, delegation_id=None, tub
             return cargar_resultado(closed)
         return resultado
 
-    metas = metas_del_funcionario(employee, period, delegation_id=delegation_id)
+    metas = metas_del_funcionario(employee, period, delegation_id=delegation_id, matrices=matrices)
     if not metas:
         return resultado
     registros = registros_contados(employee, period, delegation_id=delegation_id, hasta=hoy)
