@@ -8,6 +8,7 @@ por permiso ``view``. Réplica en Python ``readable``/``mixWhite`` de
 from django.contrib.messages import get_messages
 
 from . import access
+from .crud.config import registered_modules
 from .period_context import active_period, available_periods
 from .modules import MODULE_DESCRIPTIONS, MODULE_ICONS, MODULE_LABELS, MODULE_ORDER, MODULE_URL_NAMES
 
@@ -137,9 +138,11 @@ def sgr_context(request):
     dc, dm = badge_colors(base_color)
     can_switch = len(allowed) > 1 or (info.role is not None and info.role.scope == "all")
 
+    crud_keys = {module.module_key for module in registered_modules()}
     menu = [
         {
             "key": module,
+            "maintenance": module in crud_keys,
             "label": MODULE_LABELS[module],
             "description": MODULE_DESCRIPTIONS[module],
             "icon": MODULE_ICONS[module],
@@ -193,6 +196,8 @@ def sgr_context(request):
         "sgr_goal_menu": [item for item in menu if item["key"] in goal_modules],
         "sgr_goal_modules": goal_modules,
         "sgr_can_assign_goals": info.can("goals", "edit") and info.role.scope != "own_records",
+        "sgr_maintenance": [item for item in menu if item["maintenance"]],
+        "sgr_can_view_tubes": info.can("achievements", "view"),
         "sgr_display_name": display_name,
         "sgr_initials": initials,
         "sgr_profile": profile,

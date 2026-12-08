@@ -1,19 +1,19 @@
 """Vistas del shell (Parte 3: Inicio, cambio de delegación y placeholders)."""
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Q
 from django.shortcuts import redirect
 from django.views import View
 from django.views.generic import TemplateView
 
 from operaciones.models import Attention
-from operaciones.periodos import TUBO_ABIERTO, tubos_originados_en
+from operaciones.periodos import TUBO_ABIERTO, atenciones_ingresadas_en, tubos_del_periodo
 from sgr_core.roles import ACTIONS
 
 from . import access
-from .period_context import available_periods, operational_records
 from .access import ModulePermissionMixin
+from .crud.attentions import attentions_scope
 from .modules import MODULE_DESCRIPTIONS, MODULE_ICONS, MODULE_LABELS, MODULE_ORDER, MODULE_URL_NAMES
+from .period_context import active_period, available_periods, operational_records
 
 #: Etiquetas ES de las acciones (para "Puedes: ..." del Inicio).
 ACTION_LABELS = dict(ACTIONS)
@@ -37,19 +37,16 @@ class HomeView(LoginRequiredMixin, TemplateView):
         user = self.request.user
         info = access.get_access(self.request)
         active = access.get_active_delegation(self.request)
+        periodo = active_period(self.request)
 
         attentions = operational_records(self.request)["attentions"]
         if not info.can("attentions", "view"):
             attentions = attentions.none()
-        registered = attentions.count()
+        ingresos = attentions_scope(self.request, Attention.alive.all()) if info.can("attentions", "view") else Attention.alive.none()
+        registered = (ingresos.filter(atenciones_ingresadas_en(periodo)) if periodo else ingresos).count()
         in_progress = attentions.filter(status=Attention.AttentionStatus.IN_PROGRESS).count()
 
-        if info.can("users", "view"):
-            third_label = "Usuarios activos"
-            third_value = access.visible_users(user).filter(is_active=True).count()
-        else:
-            third_label = "Atenciones resueltas"
-            third_value = attentions.filter(status=Attention.AttentionStatus.RESOLVED).count()
+        resolved = attentions.filter(status=Attention.AttentionStatus.RESOLVED).count()
 
         cards = []
         for module in MODULE_ORDER:
@@ -80,24 +77,23 @@ class HomeView(LoginRequiredMixin, TemplateView):
         full_name = user.get_full_name() or user.username
         from .dashboard import comparacion_delegaciones, kpis, ritmo_del_periodo
 
-        ritmo = ritmo_del_periodo(self.request, comparar=True)
+        ritmo = ritmo_del_periodo(self.request, periodo, comparar=True)
         scope = info.role.scope if info.role else ""
-        period = ritmo["periodo"] if ritmo else None
         comparison = []
         if ritmo and scope in ("all", "authorized") and info.can("achievements", "view"):
             comparison = comparacion_delegaciones(self.request, ritmo["filas"])
         commitments = None
-        if period and scope == "own_records" and info.can("achievements", "view"):
+        if periodo and scope == "own_records" and info.can("achievements", "view"):
             from .tubes_views import tubos_del_alcance
 
             records = tubos_del_alcance(self.request).filter(
-                tubos_originados_en(period) | Q(carried_to_period=period),
+                tubos_del_periodo(periodo),
                 status__in=TUBO_ABIERTO,
             )
             commitments = {"count": records.count(), "entries": list(records.order_by("due_date", "pk")[:5])}
         context.update({
             "ritmo": ritmo,
-            "kpis": kpis(self.request, period),
+            "kpis": kpis(self.request, periodo),
             "dashboard_scope": scope,
             "dashboard_periods": available_periods(),
             "dashboard_comparison": comparison,
@@ -110,8 +106,11 @@ class HomeView(LoginRequiredMixin, TemplateView):
             "scope_text": SCOPE_TEXT.get(scope, ""),
             "stat_registered": registered,
             "stat_in_progress": in_progress,
-            "stat_third_label": third_label,
-            "stat_third_value": third_value,
+            "stat_third_label": "Atenciones resueltas",
+            "stat_third_value": resolved,
+            "stat_active_users": (
+                access.visible_users(user).filter(is_active=True).count() if info.can("users", "view") else None
+            ),
             "cards": cards,
             "hidden_labels": ", ".join(hidden),
         })

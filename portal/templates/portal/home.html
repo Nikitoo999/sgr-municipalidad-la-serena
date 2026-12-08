@@ -20,6 +20,7 @@
   <div class="stat"><strong>{{ stat_registered }}</strong><span>Atenciones registradas</span></div>
   <div class="stat"><strong>{{ stat_in_progress }}</strong><span>Atenciones en gestión</span></div>
   <div class="stat"><strong>{{ stat_third_value }}</strong><span>{{ stat_third_label }}</span></div>
+  {% if stat_active_users is not None %}<div class="stat"><strong>{{ stat_active_users }}</strong><span>Usuarios activos</span></div>{% endif %}
 </div>
 {% if ritmo %}
 {% if kpis.sin_registros %}<p class="meta" role="status">Sin registros</p>{% endif %}
@@ -34,6 +35,7 @@
   <div class="stats" style="margin-top:12px">
     {% if kpis.atenciones is not None %}<div class="stat"><strong>{{ kpis.atenciones }}</strong><span>Atenciones en el período</span></div>{% endif %}
     {% if kpis.tubos_activos is not None %}<div class="stat"><strong>{{ kpis.tubos_activos }}</strong><span>Tubos activos (Ingresado / Pendiente / En proceso)</span></div>{% endif %}
+    <div class="stat"><strong>{{ kpis.pendientes }}</strong><span>Compromisos pendientes</span></div>
     <div class="stat"><strong>{{ kpis.prioritarios }}</strong><span>Registros abiertos prioritarios</span></div>
     {% if dashboard_scope == 'all' %}<div class="stat"><strong>{{ ritmo.periodo.status }}</strong><span>Estado del período de medición</span></div>{% endif %}
     {% if not ritmo.sin_datos %}<div class="stat"><strong>{{ ritmo.real_pct }} %</strong><span>{% if dashboard_scope == 'all' %}Cumplimiento global{% elif dashboard_scope == 'authorized' %}Cumplimiento de delegaciones autorizadas{% elif ritmo.alcance == 'equipo' %}Cumplimiento del equipo{% else %}Cumplimiento personal{% endif %} vs. {{ ritmo.esperado_pct }} % esperado</span></div>{% endif %}

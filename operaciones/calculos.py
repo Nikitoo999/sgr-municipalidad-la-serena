@@ -5,32 +5,37 @@ from itertools import chain
 
 from django.conf import settings
 from django.db.models import Q
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from operaciones.metas import metas_del_funcionario
 from operaciones.models import Activity, Attention, EmployeeFeedback, TubeEntry
-from operaciones.periodos import tubos_originados_en
+from operaciones.periodos import atenciones_ingresadas_en, tubos_del_periodo
 from operaciones.resultados_metas import cargar_resultado, cierre_de_metas, resultado_cerrado
 from sgr_core.models import Period
 
 CENTESIMOS = Decimal("0.01")
 
 
-def periodo_vigente(hoy=None):
+def periodo_vigente(hoy=None, *, lock=False):
     """Trimestre de medición vigente.
 
-    Es el período (no borrado) cuyo rango contiene ``hoy``; si hay varios, el
-    "En curso" más reciente. Si ninguno contiene la fecha, el "En curso" más
-    reciente y, en último caso, el más reciente. Todas las pantallas usan esta
-    regla para no mostrar trimestres distintos según el módulo.
+    Prioriza el período abierto que contiene la fecha. Tras un cierre
+    anticipado, toma el siguiente abierto. Si solo quedan períodos
+    históricos, usa el de la fecha o el más reciente.
     """
     hoy = hoy or date.today()
     vivos = Period.objects.filter(deleted_at__isnull=True)
+    if lock:
+        vivos = vivos.select_for_update()
     en_fecha = vivos.filter(start_date__lte=hoy, end_date__gte=hoy)
+    abiertos = vivos.filter(status="En curso")
     return (
-        en_fecha.filter(status="En curso").order_by("-start_date", "-pk").first()
+        abiertos.filter(activated_at__isnull=False).order_by("-activated_at", "-pk").first()
+        or en_fecha.filter(status="En curso").order_by("-start_date", "-pk").first()
+        or abiertos.filter(start_date__gt=hoy).order_by("start_date", "pk").first()
+        or abiertos.order_by("-start_date", "-pk").first()
         or en_fecha.order_by("-start_date", "-pk").first()
-        or vivos.filter(status="En curso").order_by("-start_date", "-pk").first()
         or vivos.order_by("-start_date", "-pk").first()
     )
 
@@ -131,17 +136,19 @@ def _actividades_que_suman(employee, period, delegation_id):
         actividades = actividades.filter(task__goal__delegation_id=delegation_id)
     filas = (
         actividades.filter(
+            Q(approved_period=period, credited_employee=employee) |
+            Q(approved_period__isnull=True, task__assigned_to=employee,
+              execution_date__range=(period.start_date, period.end_date)),
             deleted_at__isnull=True,
             task__deleted_at__isnull=True,
-            task__assigned_to=employee,
             item__isnull=False,
             status=Activity.Status.DONE,
-            execution_date__range=(period.start_date, period.end_date),
             evidences__is_validated=True,
             evidences__deleted_at__isnull=True,
         )
-        .order_by("execution_date", "pk")
-        .values_list("pk", "execution_date", "item_id", "item__requires_contact",
+        .annotate(dia_puntaje=Coalesce("approved_on", "execution_date"))
+        .order_by("dia_puntaje", "pk")
+        .values_list("pk", "dia_puntaje", "item_id", "item__requires_contact",
                      "contact_name", "contact_phone")
         .distinct()
     )
@@ -158,19 +165,17 @@ def _atenciones_que_suman(employee, period, delegation_id):
     interna, no ingreso propio ni del Delegado), validación aprobada (RN-009)
     y nombre y teléfono del solicitante (punto 2).
     """
-    inicio = timezone.make_aware(datetime.combine(period.start_date, time.min))
-    fin = timezone.make_aware(datetime.combine(period.end_date + timedelta(days=1), time.min))
     atenciones = Attention.objects.all()
     if delegation_id is not None:
         atenciones = atenciones.filter(delegation_id=delegation_id)
     filas = (
         atenciones.filter(
+            atenciones_ingresadas_en(period),
             deleted_at__isnull=True,
             responsible_id=employee.user_id,
             item__isnull=False,
             counts_for_score=True,
             validation_status="approved",
-            created_at__gte=inicio, created_at__lt=fin,
         )
         .order_by("created_at", "pk")
         .values_list("pk", "created_at", "item_id", "neighbor__full_name", "neighbor__phone")
@@ -262,9 +267,7 @@ def razon_tubo(employee, period, *, tubos=None, delegation_id=None):
     """
     if tubos is None:
         tubos = TubeEntry.alive.all()
-    tubos = tubos.filter(source_task__deleted_at__isnull=True).filter(
-        tubos_originados_en(period) | Q(carried_to_period=period)
-    )
+    tubos = tubos.filter(tubos_del_periodo(period), source_task__deleted_at__isnull=True)
     if delegation_id is not None:
         tubos = tubos.filter(delegation_id=delegation_id)
     filas = list(
@@ -384,9 +387,10 @@ def ingresos_por_dia(employee, period, hasta=None, *, delegation_id=None):
     """Cuántas atenciones y actividades ingresó el funcionario cada día (por fecha de ingreso)."""
     inicio, fin = _rango_de_fechas(period, hasta)
     atenciones = Attention.objects.filter(
-        responsible_id=employee.user_id, deleted_at__isnull=True,
-        created_at__range=(inicio, fin),
+        atenciones_ingresadas_en(period), responsible_id=employee.user_id, deleted_at__isnull=True,
     )
+    if hasta is not None:
+        atenciones = atenciones.filter(created_at__lte=fin)
     actividades = Activity.objects.filter(
         task__assigned_to=employee, deleted_at__isnull=True,
         created_at__range=(inicio, fin),

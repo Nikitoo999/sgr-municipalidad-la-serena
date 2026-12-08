@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#920000">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23920000'/%3E%3Cpath d='M9 25V8h10v17M19 13h4v12M12 12h4M12 16h4M12 20h4' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <title>{% block title %}Inicio{% endblock %} – Sistema Municipal</title>
-<link rel="stylesheet" href="{% static 'portal/css/sgr.css' %}?v=12">
+<link rel="stylesheet" href="{% static 'portal/css/sgr.css' %}?v=13">
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.10.1/dist/sweetalert2.all.min.js"></script>
 {% block extra_head %}{% endblock %}
 </head>
@@ -47,13 +47,14 @@
       {% if sgr_active_period %}
       <form method="post" action="{% url 'switch_period' %}">
         {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.path }}{% querystring period=None periodo=None page=None historial=None %}">
         <label class="sr" for="periodSel">Período activo</label>
         <select id="periodSel" name="period" data-context-switch="período">
           {% for period_option in sgr_periods %}
           <option value="{{ period_option.pk }}"{% if period_option.pk == sgr_active_period.pk %} selected{% endif %}>{{ period_option.name }}</option>
           {% endfor %}
         </select>
-        <noscript><button type="submit">Cambiar</button></noscript>
+        <button type="submit" data-context-submit>Cambiar</button>
       </form>
       <svg class="ds-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
       {% else %}
@@ -80,15 +81,16 @@
 {% endif %}
 <div class="shell">
   {% if not sgr_embed %}
-  <aside class="side" id="side" aria-label="Menú principal">
+  <aside class="side" id="side" aria-label="Menú principal" data-user="{{ request.user.pk }}">
+    <div class="side-main">
     <div class="side-who"><strong>{{ sgr_display_name }}</strong><br><span class="subtle">{{ sgr_role.name }}</span></div>
     <nav class="nav" aria-label="Módulos">
       <a href="{% url 'home' %}"{% if active_module == 'home' %} aria-current="page"{% endif %}>{% sgr_icon 'home' 18 %}<span>Inicio</span></a>
       {% if sgr_goal_menu %}
       <details class="nav-section"{% if active_module in sgr_goal_modules %} open{% endif %}>
-        <summary>{% sgr_icon 'goal' 18 %}<span>Metas y resultados</span><span class="nav-caret" aria-hidden="true"></span></summary>
+        <summary title="Metas y resultados">{% sgr_icon 'goal' 18 %}<span>Metas y resultados</span><span class="nav-caret" aria-hidden="true"></span></summary>
         {% for item in sgr_goal_menu %}
-        <a href="{% url item.url_name %}"{% if active_module == item.key and request.resolver_match.url_name != 'goal_assignment' %} aria-current="page"{% endif %}>{% sgr_icon item.icon 16 %}<span>{{ item.label }}</span></a>
+          {% include "portal/nav_module.html" with goal_group=True %}
         {% endfor %}
         {% if sgr_can_assign_goals %}
         <a href="{% url 'goal_assignment' %}"{% if request.resolver_match.url_name == 'goal_assignment' %} aria-current="page"{% endif %}>{% sgr_icon 'users' 16 %}<span>Asignar metas</span></a>
@@ -96,12 +98,10 @@
       </details>
       {% endif %}
       {% for item in sgr_menu %}
-      {% with item.key as menu_key %}
-      <a href="{% url item.url_name %}"{% if active_module == menu_key %}{% if menu_key == 'tasks' %}{% if request.resolver_match.url_name == 'tasks' %} aria-current="page"{% endif %}{% elif menu_key == 'users' %}{% if request.resolver_match.url_name == 'users' %} aria-current="page"{% endif %}{% else %} aria-current="page"{% endif %}{% endif %}>{% sgr_icon item.icon 18 %}<span>{{ item.label }}</span></a>
-      {% endwith %}
+        {% include "portal/nav_module.html" %}
       {% endfor %}
-      {% if sgr_can_view_tasks %}
-      <a href="{% url 'tubes' %}"{% if request.resolver_match.url_name == 'tubes' %} aria-current="page"{% endif %}>{% sgr_icon 'layers' 16 %}<span>Tubos de trabajo</span></a>
+      {% if sgr_can_view_tubes %}
+      <a href="{% url 'tubes' %}"{% if request.resolver_match.url_name == 'tubes' or request.resolver_match.url_name == 'tube_detail' %} aria-current="page"{% endif %}>{% sgr_icon 'layers' 16 %}<span>Tubos de trabajo</span></a>
       {% endif %}
       {% if sgr_can_view_tasks %}
       <a href="{% url 'pending_transfer' %}"{% if request.resolver_match.url_name == 'pending_transfer' %} aria-current="page"{% endif %}>{% sgr_icon 'calendar' 16 %}<span>Pendientes a traspasar</span></a>
@@ -116,7 +116,23 @@
       {% if sgr_can_view_users %}
       <a href="{% url 'organigrama' %}"{% if request.resolver_match.url_name == 'organigrama' %} aria-current="page"{% endif %}>{% sgr_icon 'users' 16 %}<span>Organigrama de funcionarios</span></a>
       {% endif %}
+      {% if sgr_maintenance %}
+      <button type="button" class="maintenance-toggle" aria-controls="maintenance" aria-expanded="false" title="Mantenedores">
+        {% sgr_icon 'modules' 18 %}<span>Mantenedores</span>
+      </button>
+      {% endif %}
     </nav>
+    {% include "portal/nav_pin.html" with panel="main" label="menú principal" %}
+    </div>
+    {% if sgr_maintenance %}
+    <section class="maintenance-panel" id="maintenance" aria-label="Mantenedores">
+      <h2>Mantenedores</h2>
+      <nav class="nav" aria-label="Mantenedores">
+        {% for item in sgr_maintenance %}{% include "portal/nav_module.html" %}{% endfor %}
+      </nav>
+      {% include "portal/nav_pin.html" with panel="maintenance" label="mantenedores" %}
+    </section>
+    {% endif %}
   </aside>
   {% endif %}
   <main id="main" tabindex="-1">
@@ -283,7 +299,8 @@
   </div>
 </div>
 {% endif %}
-<script src="{% static 'portal/js/sgr.js' %}?v=7"></script>
+{% if not sgr_embed %}<script src="{% static 'portal/js/navigation.js' %}"></script>{% endif %}
+<script src="{% static 'portal/js/sgr.js' %}?v=8"></script>
 <script src="{% static 'portal/js/modal.js' %}?v=2"></script>
 <script src="{% static 'portal/js/profile_photo.js' %}?v=1"></script>
 {% block scripts %}{% endblock %}

@@ -13,7 +13,8 @@ from calendar import monthrange
 from datetime import date, timedelta
 
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Q
+from django.utils import timezone
 
 from sgr_core.models import Period
 
@@ -50,7 +51,7 @@ def dias_computables(period):
 def periodo_siguiente(period):
     """Período vivo que empieza después de ``period`` (o ``None``)."""
     return (
-        Period.objects.filter(deleted_at__isnull=True, start_date__gt=period.end_date)
+        Period.objects.filter(deleted_at__isnull=True, status="En curso", start_date__gt=period.end_date)
         .order_by("start_date", "pk").first()
     )
 
@@ -62,17 +63,25 @@ def periodo_anterior(period):
 
 def tubos_originados_en(period):
     """Período de la meta para tareas vinculadas y fecha para solicitudes directas."""
-    return Q(source_task__goal__period=period) | Q(
-        source_task__isnull=True, request_date__range=(period.start_date, period.end_date),
+    return Q(source_task__goal__period=period) | Q(source_task__isnull=True, intake_period=period) | Q(
+        source_task__isnull=True, intake_period__isnull=True, request_date__range=(period.start_date, period.end_date),
     )
 
 
-def crear_siguiente(period):
-    """Crea el trimestre calendario que sigue a ``period`` ("En curso")."""
-    inicio, fin, q = fechas_trimestre(period.end_date + timedelta(days=1))
-    return Period.objects.create(
-        name=nombre_trimestre(inicio), start_date=inicio, end_date=fin, quarter=q, status="En curso",
-    )
+def tubos_del_periodo(period):
+    return (Q(carried_to_period__isnull=True) & tubos_originados_en(period)) | Q(carried_to_period=period)
+
+
+def atenciones_ingresadas_en(period):
+    from operaciones.rules import day_bounds
+
+    inicio, _ = day_bounds(period.start_date)
+    _, fin = day_bounds(period.end_date)
+    return Q(intake_period=period) | Q(intake_period__isnull=True, created_at__gte=inicio, created_at__lt=fin)
+
+
+def atenciones_del_periodo(period):
+    return (Q(carried_to_period__isnull=True) & atenciones_ingresadas_en(period)) | Q(carried_to_period=period)
 
 
 def pendientes(period, delegation_ids=None):
@@ -82,16 +91,11 @@ def pendientes(period, delegation_ids=None):
     ingresadas dentro del período y aún abiertas.
     """
     from operaciones.models import Attention, TubeEntry
-    from operaciones.rules import day_bounds
 
     tubos = TubeEntry.alive.filter(source_task__deleted_at__isnull=True, status__in=TUBO_ABIERTO).filter(
-        tubos_originados_en(period) | Q(carried_to_period=period)
+        tubos_del_periodo(period)
     )
-    inicio, _ = day_bounds(period.start_date)
-    _, fin = day_bounds(period.end_date)
-    atenciones = Attention.alive.filter(
-        status__in=ATENCION_ABIERTA, created_at__gte=inicio, created_at__lt=fin,
-    )
+    atenciones = Attention.alive.filter(atenciones_del_periodo(period), status__in=ATENCION_ABIERTA)
     if delegation_ids is not None:
         tubos = tubos.filter(delegation_id__in=delegation_ids)
         atenciones = atenciones.filter(delegation_id__in=delegation_ids)
@@ -104,37 +108,61 @@ def cerrar_trimestre(period, destino, user):
 
     Devuelve ``{"tubos": n, "atenciones": m, "avisos": k}``.
     """
-    from operaciones.models import Notice, TubeStatusChange
+    from operaciones.models import Notice, PeriodTransfer, Task, TubeStatusChange
     from operaciones.resultados_metas import capturar_resultados
+    from operaciones.tareas_tubos import vincular_tubo
 
     locked = Period.objects.select_for_update().get(pk=period.pk)
     if locked.status == "Cerrado":
         raise ValueError(f"El período «{locked.name}» ya está cerrado.")
+    destino = Period.alive.select_for_update().get(pk=destino.pk)
+    if destino.status != "En curso":
+        raise ValueError("El período de destino debe estar abierto.")
     if destino.pk == locked.pk or destino.start_date <= locked.end_date:
         raise ValueError("El período de destino debe ser posterior al que se cierra.")
 
+    # Las tareas antiguas pueden preceder a la vinculación automática con el tubo.
+    for task in Task.alive.filter(goal__period=locked, goal__deleted_at__isnull=True,
+                                  tube_entry__isnull=True).exclude(status="Completada"):
+        vincular_tubo(task, user=user, buscar_migracion_anterior=True)
     capturar_resultados(locked)
     tubos, atenciones = pendientes(locked)
     motivo = f"Traspaso con prioridad desde {locked.name}"
     por_delegacion = {}
-    for fila in tubos.values("delegation_id").annotate(n=Count("pk")):
-        por_delegacion.setdefault(fila["delegation_id"], [0, 0])[0] = fila["n"]
-    for fila in atenciones.values("delegation_id").annotate(n=Count("pk")):
-        por_delegacion.setdefault(fila["delegation_id"], [0, 0])[1] = fila["n"]
+    def registrar(delegation_id, code, description, **referencia):
+        PeriodTransfer.objects.create(
+            origin=locked, destination=destino, delegation_id=delegation_id,
+            code=code, description=description, **referencia,
+        )
+        return por_delegacion.setdefault(delegation_id, [0, 0])
 
-    n_tubos = 0
-    for entrada in tubos.select_for_update(of=("self",)):
+    n_tubos = n_atenciones = 0
+    for entrada in tubos.select_for_update():
+        registrar(entrada.delegation_id, entrada.code, entrada.title, tube=entrada)[0] += 1
         entrada.priority = True
         entrada.priority_reason = motivo
         entrada.carried_to_period = destino
-        entrada.save(update_fields=["priority", "priority_reason", "carried_to_period", "updated_at"])
+        entrada.status = "pending"
+        entrada.save(update_fields=["status", "priority", "priority_reason", "carried_to_period", "updated_at"])
+        if entrada.source_task_id:
+            Task.alive.filter(pk=entrada.source_task_id).exclude(status="Completada").update(status="Pendiente")
         TubeStatusChange.objects.create(
             entry=entrada, kind=TubeStatusChange.Kind.PRIORITY, from_value=locked.name[:80],
             to_value=destino.name[:80], notes=motivo, changed_by=user,
         )
         n_tubos += 1
-    n_atenciones = atenciones.update(priority=True, priority_reason=motivo)
 
+    for atencion in atenciones.select_for_update():
+        registrar(atencion.delegation_id, atencion.number, atencion.description, attention=atencion)[1] += 1
+        atencion.carried_to_period = destino
+        atencion.status = "received"
+        atencion.priority = True
+        atencion.priority_reason = motivo
+        atencion.save(update_fields=["status", "priority", "priority_reason", "carried_to_period", "updated_at"])
+        n_atenciones += 1
+
+    destino.activated_at = timezone.now()
+    destino.save(update_fields=["activated_at", "updated_at"])
     locked.status = "Cerrado"
     locked.save(update_fields=["status", "updated_at"])
 

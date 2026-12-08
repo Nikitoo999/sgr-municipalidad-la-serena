@@ -62,7 +62,7 @@ def notices_for(request):
 
     user = request.user
     role = access.get_role(user)
-    qs = Notice.objects.filter(deleted_at__isnull=True)
+    qs = Notice.objects.filter(Q(recipient__isnull=True) | Q(recipient=user), deleted_at__isnull=True)
     if role is None:
         return qs.none()
     if role.scope == "all":

@@ -145,6 +145,7 @@
       <tr data-attention-id="{{ row.pk }}">
         {% for cell in row.cells %}
         <td>
+          {% if forloop.first and row.priority %}<span class="badge b-prio">Prioritaria</span>{% endif %}
           {% if cell.kind == 'status' %}
           <span class="badge {% if cell.text == 'Ingresada' %}b-info{% elif cell.text == 'En gestión' %}b-warn{% elif cell.text == 'Resuelta' %}b-ok{% elif cell.text == 'Sin resolver' %}b-bad{% else %}b-off{% endif %}">{{ cell.text }}</span>
           {% elif cell.kind == 'delegation' %}
@@ -210,6 +211,7 @@
 </div>
 {% endif %}
 </div>
+{% include "portal/transfer_history.html" %}
 {% endblock %}
 {% block scripts %}
 <script src="{% static 'portal/js/crud.js' %}"></script>

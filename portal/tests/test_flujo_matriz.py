@@ -253,7 +253,8 @@ class EvidenciaYContactoTests(MatrizBase):
 
     def test_rechazar_evidencia_con_observacion(self):
         _act, evidencia = self.actividad(self.item)
-        self.login("delegado")
+        make_employee("coord-revision", rut(15000005), self.d1, self.roles["ROL02"])
+        self.login("coord-revision")
         url = reverse("evidence_validate", args=[evidencia.pk])
         self.client.post(url, {"decision": "correction", "notes": ""})
         evidencia.refresh_from_db()

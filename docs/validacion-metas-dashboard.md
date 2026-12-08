@@ -23,7 +23,7 @@ Rama `feature/metas-dashboard`, creada desde `origin/main` en `cfdae0a`. La [aud
 
 - [0022_asignaciones_metas](../operaciones/migrations/0022_asignaciones_metas.py) crea la asignación con unicidad por período, funcionario e ítem.
 - [0023_resultados_metas_cerrados](../operaciones/migrations/0023_resultados_metas_cerrados.py) crea el cierre de resultados y una captura por funcionario. Ambas migraciones son de esquema.
-- El árbol de trabajo original contiene otras migraciones locales de `operaciones` que también parten de la base previa. Al combinar las ramas, la revisión deberá reconciliar el grafo de migraciones.
+- La [integración del PR #53](integracion-pr53.md) reúne estas migraciones con las de traspasos y revisión de actividades mediante una dependencia común.
 
 ## Evidencia de ejecución
 

@@ -70,22 +70,106 @@ class CierreTrimestreTests(PeriodBase):
         # El tubo traspasado cuenta en el trimestre de destino (0 de 1 realizadas).
         self.assertEqual(razon_tubo(self.ana, self.t4), Decimal("0"))
 
+    def test_traspasos_sucesivos_preservan_historial_y_kpi(self):
+        from operaciones.models import PeriodTransfer, Task
+        from sgr_core.models import InstitutionalGoal
+        from operaciones.calculos import periodo_vigente
+
+        tubo, _, atencion = self.crear_pendientes()
+        meta = InstitutionalGoal.objects.create(name="Meta", delegation=self.d1, period=self.t3, weight=100)
+        tarea = Task.objects.create(goal=meta, title="Tarea sin tubo", due_date=self.t3.end_date,
+                                    assigned_to=self.ana)
+        self.login("coord")
+        cierre = reverse("period_close")
+        self.client.post(cierre, {"periodo": self.t3.pk, "confirmar": "1"})
+        self.assertEqual(PeriodTransfer.objects.filter(origin=self.t3).count(), 3)
+        self.assertEqual(self.client.get(reverse("home")).context["kpis"]["pendientes"], 3)
+        self.assertContains(self.client.get(reverse("tasks")), tarea.title)
+        self.client.post(reverse("switch_period"), {"period": self.t3.pk})
+        self.assertContains(self.client.get(reverse("attentions")), "Traspasado a")
+        self.assertEqual(self.client.get(reverse("home")).context["kpis"]["pendientes"], 0)
+
+        self.client.post(cierre, {"accion": "reabrir", "periodo": self.t3.pk, "motivo": "Revisión municipal"})
+        self.assertEqual(periodo_vigente(self.t3.start_date), self.t4)
+        self.assertFalse(any(qs.exists() for qs in reglas.pendientes(self.t3)))
+        self.client.post(cierre, {"periodo": self.t4.pk, "confirmar": "1", "destino": "nuevo",
+                                  "name": "Nuevo", "start_date": "2027-01-05", "end_date": "2027-02-18"})
+        destino = Period.objects.get(name="Nuevo")
+        self.assertEqual(PeriodTransfer.objects.filter(destination=destino).count(), 3)
+        tubo.refresh_from_db()
+        atencion.refresh_from_db()
+        self.assertEqual(tubo.carried_to_period, destino)
+        self.assertEqual(atencion.carried_to_period, destino)
+        self.assertEqual(tubo.request_date, date(2026, 9, 10))
+        self.assertEqual(tubo.responsible, self.ana)
+        self.assertEqual(self.client.get(reverse("home")).context["kpis"]["pendientes"], 3)
+
+    def test_cierre_con_fechas_invalidas_conserva_origen_y_pendientes(self):
+        self.login("coord")
+        self.t4.delete()
+        response = self.client.post(reverse("period_close"), {
+            "periodo": self.t3.pk, "confirmar": "1", "destino": "nuevo", "name": "Cruce",
+            "start_date": "2026-09-30", "end_date": "2026-11-09",
+        })
+        self.assertContains(response, "Se superpone")
+        self.t3.refresh_from_db()
+        self.assertEqual(self.t3.status, "En curso")
+        self.assertFalse(Period.objects.filter(name="Cruce").exists())
+
+    def test_coordinador_cierra_tambien_otra_delegacion(self):
+        otra = make_delegation("Delegación norte", "DEL02")
+        entrada = TubeEntry.objects.create(delegation=otra, title="Solicitud de otra delegación",
+                                           requester="Vecina", request_date=self.t3.start_date)
+        self.login("delegado")
+        self.assertNotContains(self.client.get(reverse("period_close")), entrada.title)
+        self.login("coord")
+        self.assertContains(self.client.get(reverse("period_close"), {"periodo": self.t3.pk}), entrada.title)
+        self.client.post(reverse("period_close"), {"periodo": self.t3.pk, "confirmar": "1"})
+        entrada.refresh_from_db()
+        self.assertEqual(entrada.carried_to_period, self.t4)
+        self.login("delegado")
+        self.assertNotContains(self.client.get(reverse("period_close")), entrada.title)
+
+    def test_error_durante_cierre_revierte_destino_y_traspasos(self):
+        from unittest.mock import patch
+        from operaciones.models import PeriodTransfer
+
+        tubo, _, _ = self.crear_pendientes()
+        self.t4.delete()
+        self.login("coord")
+        with patch.object(Notice.objects, "create", side_effect=ValueError("Error de prueba")):
+            self.client.post(reverse("period_close"), {
+                "periodo": self.t3.pk, "confirmar": "1", "destino": "nuevo", "name": "Destino",
+                "start_date": "2026-10-07", "end_date": "2026-11-09",
+            })
+        self.t3.refresh_from_db()
+        tubo.refresh_from_db()
+        self.assertEqual(self.t3.status, "En curso")
+        self.assertIsNone(tubo.carried_to_period)
+        self.assertFalse(PeriodTransfer.objects.exists())
+        self.assertFalse(Period.objects.filter(name="Destino").exists())
+
     def test_no_se_cierra_dos_veces(self):
         reglas.cerrar_trimestre(self.t3, self.t4, None)
         with self.assertRaises(ValueError):
             reglas.cerrar_trimestre(self.t3, self.t4, None)
 
-    def test_coordinador_ve_pero_no_cierra(self):
+    def test_coordinador_cierra_y_delegado_solo_consulta(self):
         self.login("coord")
         self.assertEqual(self.client.get(reverse("period_close")).status_code, 200)
         resp = self.client.post(reverse("period_close"), {"periodo": self.t3.pk, "confirmar": "1"})
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(self.client.session["active_period_id"], self.t4.pk)
+        self.login("delegado")
+        resp = self.client.post(reverse("period_close"), {"periodo": self.t4.pk, "confirmar": "1"})
         self.assertEqual(resp.status_code, 403)
 
     def test_superadmin_cierra_y_crea_el_siguiente(self):
         self.crear_pendientes()
         self.login("superadmin")
         self.t4.delete()  # sin trimestre siguiente: se crea al cerrar
-        self.client.post(reverse("period_close"), {"periodo": self.t3.pk, "destino": "nuevo", "confirmar": "1"})
+        self.client.post(reverse("period_close"), {"periodo": self.t3.pk, "destino": "nuevo", "confirmar": "1",
+                         "name": "Trimestre Oct-Dic 2026", "start_date": "2026-10-01", "end_date": "2026-12-31"})
         nuevo = Period.objects.get(name="Trimestre Oct-Dic 2026")
         self.assertEqual((nuevo.start_date, nuevo.end_date, nuevo.quarter), (date(2026, 10, 1), date(2026, 12, 31), 4))
         self.assertEqual(Period.objects.get(pk=self.t3.pk).status, "Cerrado")

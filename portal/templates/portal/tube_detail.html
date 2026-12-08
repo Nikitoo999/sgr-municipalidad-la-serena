@@ -19,6 +19,27 @@
 <nav class="crumbs" aria-label="Ruta">Gestión municipal / <a href="{% url 'tubes' %}">Tubos</a> / {{ e.code }}</nav>
 <div class="titlebar"><h1>{{ e.code }} · {{ e.title }}</h1></div>
 
+{% if e.source_task_id %}
+<section class="card"><h2>Actividades · {{ approved_count }} de {{ activities|length }} aprobadas</h2>
+{% for act in activities %}
+<p><strong>{{ act.code }} · {{ act.name }}</strong> · {% if act.approved %}Aprobada{% else %}{{ act.get_status_display }}{% endif %}</p>
+{% for ev in act.evidences.all %}{% if not ev.deleted_at %}
+{% if ev.file %}<a href="{{ ev.file.url }}" target="_blank" rel="noopener">Ver evidencia</a>{% endif %} {{ ev.get_review_status_display }} {{ ev.review_notes }}
+{% if can_review and ev.review_status == "pending" and not act.approved %}
+<form method="post" action="{% url 'evidence_validate' ev.pk %}{% if sgr_embed %}?modal=1{% endif %}">{% csrf_token %}
+<label>Código de la actividad <input class="in" name="code"></label>
+<label>Observación <input class="in" name="notes" maxlength="500"></label>
+<button class="btn primary" name="decision" value="approved">Aprobar</button>
+<button class="btn soft" name="decision" value="rejected">Rechazar</button></form>{% endif %}
+{% endif %}{% endfor %}
+{% if e.responsible.user_id == request.user.pk and not act.approved and e.status != 'done' %}
+<form method="post" action="{% url 'evidence_create' act.pk %}{% if sgr_embed %}?modal=1{% endif %}" enctype="multipart/form-data">{% csrf_token %}
+<label>Foto de la actividad <input type="file" name="file" accept="image/png,image/jpeg" required></label>
+<button class="btn soft">Enviar a revisión</button></form>{% endif %}
+{% empty %}<p>Sin actividades registradas.</p>{% endfor %}
+{% if can_review and activities and approved_count == activities|length and e.status != 'done' %}
+<form method="post" action="{% url 'tube_close' e.pk %}{% if sgr_embed %}?modal=1{% endif %}">{% csrf_token %}<button class="btn primary">Aprobar y cerrar tarea</button></form>{% endif %}
+</section>{% endif %}
 <section class="card">
   <p>
     <span class="badge {% if e.status == 'done' %}b-ok{% elif e.status == 'pending' %}b-warn{% else %}b-info{% endif %}">{{ e.get_status_display }}</span>
@@ -84,7 +105,7 @@
       <input class="in" id="td-resp-notes" name="notes" maxlength="500" required placeholder="Motivo (vacaciones, licencia, carga...)">
       <button class="btn soft" type="submit">Reasignar</button>
     </form>
-    <form method="post" action="{% url 'tube_close' e.pk %}{% if sgr_embed %}?modal=1{% endif %}" enctype="multipart/form-data">
+    {% if not e.source_task_id %}<form method="post" action="{% url 'tube_close' e.pk %}{% if sgr_embed %}?modal=1{% endif %}" enctype="multipart/form-data">
       {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
       <h3>Cerrar como realizada</h3>
       <label class="sr" for="td-photo">Foto de respaldo</label>
@@ -92,7 +113,7 @@
       <label class="sr" for="td-code">Código de verificación</label>
       <input class="in" id="td-code" name="code" maxlength="8" required placeholder="Código que aparece en la foto" style="text-transform:uppercase">
       <button class="btn primary" type="submit">Cerrar solicitud</button>
-    </form>
+    </form>{% endif %}
   </div>
 </section>
 {% endif %}

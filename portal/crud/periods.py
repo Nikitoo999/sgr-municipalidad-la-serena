@@ -8,9 +8,8 @@
 - Cierre de trimestre: los pendientes (tubo y atenciones) pasan al trimestre
   siguiente con PRIORIDAD y aviso (``operaciones.periodos``).
 
-Los períodos son globales: crearlos, cerrarlos o reabrirlos exige alcance
-"Todas las delegaciones" (superadministrador). Coordinadores y delegados los
-consultan y ven los pendientes de su alcance.
+El coordinador y el superadministrador gestionan el cierre municipal.
+El delegado consulta los pendientes y el historial de su delegación.
 """
 
 from datetime import timedelta
@@ -19,6 +18,8 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.core.paginator import Paginator
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.views.generic import TemplateView
@@ -26,6 +27,8 @@ from django.views.generic import TemplateView
 from operaciones import periodos as reglas_periodo
 from operaciones.calculos import periodo_vigente
 from sgr_core.models import Period
+from operaciones.models import PeriodTransfer, Task
+from ..period_context import SESSION_KEY, requested_period
 
 from ..access import ModulePermissionMixin, allowed_delegations, get_access, get_role
 from ..audit import audit
@@ -89,6 +92,8 @@ class PeriodForm(CrudModelForm):
 def period_delete_guard(period, request=None):
     if period.status == "Cerrado":
         return "Un período cerrado no se elimina (RN-013)."
+    if period.outgoing_transfers.exists() or period.incoming_transfers.exists() or period.activated_at:
+        return "El período forma parte del historial de cierres."
     if (
         period.position_goals.filter(deleted_at__isnull=True).exists() or period.goals.exists()
         or period.employee_goal_assignments.exists() or hasattr(period, "goal_snapshot")
@@ -132,7 +137,7 @@ register_module(PERIODS_MODULE)
 def _scope_delegation_ids(request):
     """Delegaciones cuyos pendientes ve el usuario (None = todas)."""
     role = get_role(request.user)
-    if role is not None and role.scope == "all":
+    if role is not None and (role.scope == "all" or role.code == "ROL02"):
         return None
     return [d.pk for d in allowed_delegations(request.user)]
 
@@ -147,32 +152,51 @@ class PeriodCloseView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
     def _can_manage(self):
         role = get_role(self.request.user)
         return (
-            role is not None and role.scope == "all"
-            and get_access(self.request).can("periods", "edit")
+            role is not None and (role.code == "ROL02" or (
+                role.scope == "all" and get_access(self.request).can("periods", "edit")
+            ))
         )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         hoy = timezone.localdate()
         abiertos = list(Period.objects.filter(deleted_at__isnull=True, status="En curso").order_by("start_date"))
-        cerrados = list(Period.objects.filter(deleted_at__isnull=True, status="Cerrado").order_by("-start_date")[:6])
-        pedido = self.request.GET.get("periodo", "")
+        cerrados = list(Period.objects.filter(deleted_at__isnull=True, status="Cerrado").order_by("-start_date"))
+        pedido = self.request.POST.get("periodo") or self.request.GET.get("periodo", "")
         seleccionado = next((p for p in abiertos if str(p.pk) == pedido), None)
         if seleccionado is None:
             vencidos = [p for p in abiertos if p.end_date < hoy]
             seleccionado = vencidos[0] if vencidos else (periodo_vigente(hoy) if abiertos else None)
             if seleccionado is not None and seleccionado.status != "En curso":
                 seleccionado = abiertos[0] if abiertos else None
+        scope = _scope_delegation_ids(self.request)
+        history = PeriodTransfer.objects.select_related("origin", "destination", "delegation")
+        if scope is not None:
+            history = history.filter(delegation_id__in=scope)
+        history_page = Paginator(history, 50).get_page(self.request.GET.get("historial"))
         destinos, siguiente_nuevo = [], ""
+        new_form = None
+        missing_tasks = Task.alive.none()
+        total_tubos = total_atenciones = 0
         tubos = atenciones = []
         if seleccionado is not None:
             destinos = list(Period.objects.filter(
                 deleted_at__isnull=True, status="En curso", start_date__gt=seleccionado.end_date,
-            ).order_by("start_date"))
+            ).order_by("start_date", "pk")[:1])
             if not destinos:
-                inicio, _fin, _q = reglas_periodo.fechas_trimestre(seleccionado.end_date + timedelta(days=1))
+                inicio = seleccionado.end_date + timedelta(days=1)
+                _, fin, _ = reglas_periodo.fechas_trimestre(inicio)
+                new_form = PeriodForm(initial={
+                    "name": reglas_periodo.nombre_trimestre(inicio), "start_date": inicio, "end_date": fin,
+                })
                 siguiente_nuevo = reglas_periodo.nombre_trimestre(inicio)
             t_qs, a_qs = reglas_periodo.pendientes(seleccionado, _scope_delegation_ids(self.request))
+            missing_tasks = Task.alive.filter(goal__period=seleccionado, goal__deleted_at__isnull=True,
+                                              tube_entry__isnull=True).exclude(status="Completada")
+            if scope is not None:
+                missing_tasks = missing_tasks.filter(goal__delegation_id__in=scope)
+            total_tubos = t_qs.count()
+            total_atenciones = a_qs.count()
             tubos = list(t_qs.select_related("delegation", "responsible__user").order_by("delegation__code", "request_date")[:200])
             atenciones = list(a_qs.select_related("delegation", "neighbor").order_by("delegation__code", "created_at")[:200])
         context.update({
@@ -184,6 +208,11 @@ class PeriodCloseView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             "seleccionado": seleccionado,
             "termino_vencido": bool(seleccionado and seleccionado.end_date < hoy),
             "destinos": destinos,
+            "new_form": new_form,
+            "history_page": history_page,
+            "missing_tasks": missing_tasks,
+            "total_tubos": total_tubos,
+            "total_atenciones": total_atenciones,
             "siguiente_nuevo": siguiente_nuevo,
             "tubos": tubos,
             "atenciones": atenciones,
@@ -201,28 +230,33 @@ class PeriodCloseView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         return self._close(request)
 
     def _close(self, request):
-        periodo = Period.objects.filter(
-            pk=request.POST.get("periodo") or 0, deleted_at__isnull=True, status="En curso",
-        ).first()
-        if periodo is None:
+        periodo = requested_period(request.POST.get("periodo"))
+        if periodo is None or periodo.status != "En curso":
             messages.error(request, "Elige un período abierto para cerrar.")
             return redirect("period_close")
         if request.POST.get("confirmar") != "1":
             messages.error(request, "Confirma que revisaste los pendientes antes de cerrar.")
             return redirect(f"{request.path}?periodo={periodo.pk}")
-        destino_pk = request.POST.get("destino", "")
-        if destino_pk == "nuevo" or not destino_pk:
-            destino = reglas_periodo.periodo_siguiente(periodo) or reglas_periodo.crear_siguiente(periodo)
-        else:
-            destino = Period.objects.filter(pk=destino_pk, deleted_at__isnull=True, status="En curso").first()
-            if destino is None:
-                messages.error(request, "El período de destino no es válido.")
-                return redirect(f"{request.path}?periodo={periodo.pk}")
         try:
-            resultado = reglas_periodo.cerrar_trimestre(periodo, destino, request.user)
+            with transaction.atomic():
+                # Serializa los cierres, incluida la elección o creación del destino.
+                list(Period.alive.select_for_update().order_by("pk").values_list("pk", flat=True))
+                destino = reglas_periodo.periodo_siguiente(periodo)
+                pedido = request.POST.get("destino")
+                if destino is None:
+                    form = PeriodForm(request.POST)
+                    if not form.is_valid():
+                        context = self.get_context_data()
+                        context.update(new_form=form, seleccionado=periodo)
+                        return self.render_to_response(context)
+                    destino = form.save()
+                elif pedido and pedido != str(destino.pk):
+                    raise ValueError("Revisa el siguiente período abierto antes de confirmar.")
+                resultado = reglas_periodo.cerrar_trimestre(periodo, destino, request.user)
         except ValueError as exc:
             messages.error(request, str(exc))
-            return redirect("period_close")
+            return redirect(f"{request.path}?periodo={periodo.pk}")
+        request.session[SESSION_KEY] = destino.pk
         audit(
             request, "close_period", module="periods", object_repr=periodo.name,
             detail=(f"Cerrado; destino {destino.name}; {resultado['tubos']} tubos y "
@@ -237,16 +271,18 @@ class PeriodCloseView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         return redirect("period_close")
 
     def _reopen(self, request):
-        periodo = Period.objects.filter(
-            pk=request.POST.get("periodo") or 0, deleted_at__isnull=True, status="Cerrado",
-        ).first()
+        periodo = requested_period(request.POST.get("periodo"))
         motivo = " ".join((request.POST.get("motivo") or "").split())[:300]
-        if periodo is None:
+        if periodo is None or periodo.status != "Cerrado":
             messages.error(request, "Elige un período cerrado.")
         elif len(motivo) < 10:
             messages.error(request, "Indica el motivo de la reapertura (al menos 10 caracteres).")
         else:
-            reglas_periodo.reabrir(periodo)
+            try:
+                reglas_periodo.reabrir(periodo)
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                return redirect("period_close")
             audit(request, "reopen_period", module="periods", object_repr=periodo.name,
                   detail=f"Reabierto: {motivo}")
             messages.success(request, f"{periodo.name} quedó reabierto. La reapertura quedó en la auditoría.")

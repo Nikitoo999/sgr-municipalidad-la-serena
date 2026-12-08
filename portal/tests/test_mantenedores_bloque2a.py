@@ -610,5 +610,5 @@ class CodePrefixedUploadTests(_Base):
         evidence = Evidence.objects.create(
             activity=activity, image_url="", file=SimpleUploadedFile("acta.pdf", b"%PDF-1.4 demo"),
         )
-        # Ruta definida en main por el equipo: evidencias/<código de la tarea>/archivo.
-        self.assertTrue(evidence.file.name.startswith(f"evidencias/{task.code}/acta"))
+        self.assertTrue(evidence.file.name.startswith(f"evidencias/{task.code}/"))
+        self.assertTrue(evidence.file.name.endswith(f"/{activity.code}_acta.pdf"))

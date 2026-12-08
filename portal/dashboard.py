@@ -8,6 +8,7 @@
   estado de los tubos. Se dibujan en SVG en el servidor (sin librerías externas).
 """
 
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from decimal import Decimal
 
@@ -23,7 +24,7 @@ from operaciones.models import TubeEntry
 from operaciones.resultados_metas import cierre_de_metas
 
 from . import access
-from .period_context import active_period, operational_records
+from .period_context import operational_records
 
 CERO = Decimal("0")
 
@@ -82,9 +83,8 @@ def comparacion_delegaciones(request, filas):
     return summary
 
 
-def ritmo_del_periodo(request, hoy=None, *, comparar=False):
+def ritmo_del_periodo(request, periodo, hoy=None, *, comparar=False):
     hoy = hoy or timezone.localdate()
-    periodo = active_period(request)
     if periodo is None:
         return None
     info = access.get_access(request)
@@ -127,16 +127,18 @@ def kpis(request, periodo):
     from operaciones.periodos import ATENCION_ABIERTA, TUBO_ABIERTO
 
     info = access.get_access(request)
-    datos = {"atenciones": None, "tubos_activos": None, "prioritarios": 0, "sin_registros": True}
+    datos = {"atenciones": None, "tubos_activos": None, "prioritarios": 0, "pendientes": 0, "sin_registros": True}
     records = operational_records(request)
     if periodo is not None and info.can("attentions", "view"):
         atenciones = records["attentions"]
         datos["atenciones"] = atenciones.count()
         datos["sin_registros"] = not datos["atenciones"]
+        datos["pendientes"] += atenciones.filter(status__in=ATENCION_ABIERTA).count()
         datos["prioritarios"] += atenciones.filter(priority=True, status__in=ATENCION_ABIERTA).count()
     if info.can("achievements", "view"):
         tubos = records["tubes"]
         datos["tubos_activos"] = tubos.filter(status__in=TUBO_ABIERTO).count()
+        datos["pendientes"] += datos["tubos_activos"]
         datos["prioritarios"] += tubos.filter(priority=True, status__in=TUBO_ABIERTO).count()
         datos["sin_registros"] = datos["sin_registros"] and not tubos.exists()
     return datos
@@ -181,22 +183,32 @@ def serie_ritmo(empleados, periodo, hoy, cumplimientos=None, *, delegation_id=No
         items_meta = {it["item"].pk for it in c["items"] if not it["es_tubo"]}
         meta_total += sum((Decimal(it["meta"]) for it in c["items"] if not it["es_tubo"]), CERO)
         for dia, item_id in c["registros"]:
-            if item_id in items_meta:
+            if item_id in items_meta and dia <= hoy:
                 por_dia[dia] += 1
     if meta_total <= 0:
         return None
+
+    # El eje usa días hábiles, pero una aprobación puede ser anterior al
+    # inicio calendario del período activado o caer en un día inhábil.
+    transcurridos = [dia for dia in habiles if dia <= hoy]
+    por_habil = Counter()
+    if transcurridos:
+        for dia, total in por_dia.items():
+            indice = min(bisect_left(transcurridos, dia), len(transcurridos) - 1)
+            por_habil[transcurridos[indice]] += total
+
     real, esperado, acumulado = [], [], 0
     for i, dia in enumerate(habiles, start=1):
         esperado.append(Decimal(i) / Decimal(len(habiles)) * 100)
         if dia <= hoy:
-            acumulado += por_dia.get(dia, 0)
+            acumulado += por_habil[dia]
             real.append(Decimal(acumulado) / meta_total * 100)
     maximo = float(max([Decimal(100)] + real))
     return {
         "ancho": ANCHO, "alto": ALTO, "margen": MARGEN,
         "puntos_real": _puntos(real, len(habiles), maximo),
         "puntos_esperado": _puntos(esperado, len(habiles), maximo),
-        "real_final": (real[-1] if real else CERO).quantize(Decimal("0.1")),
+        "real_final": (Decimal(por_dia.total()) / meta_total * 100).quantize(Decimal("0.1")),
         "maximo": round(maximo),
         "y_100": ALTO - MARGEN - (ALTO - 2 * MARGEN) * 100 / maximo,
     }

@@ -1,0 +1,41 @@
+{
+  "browser": "Edg/158.0.4370.61",
+  "results": [
+    {
+      "name": "Dashboard administrador",
+      "status": "OK",
+      "detail": "6 filas; asignación HTTP 200"
+    },
+    {
+      "name": "Dashboard coordinador",
+      "status": "OK",
+      "detail": "3 filas; asignación HTTP 403"
+    },
+    {
+      "name": "Dashboard delegado",
+      "status": "OK",
+      "detail": "13 filas; asignación HTTP 403"
+    },
+    {
+      "name": "Dashboard funcionario",
+      "status": "OK",
+      "detail": "6 filas; asignación HTTP 403"
+    },
+    {
+      "name": "Navegación de ambas ramas en escritorio y móvil",
+      "status": "OK",
+      "detail": "Preferencias fijadas conservadas al recargar; paneles sin desbordamiento; Escape devuelve el foco."
+    },
+    {
+      "name": "Selector global mantiene la pantalla al cambiar el período",
+      "status": "OK",
+      "detail": "El selector superior y el filtro de metas coinciden en Jul-Sep 2026."
+    },
+    {
+      "name": "Gráficos usan el período elegido en Inicio",
+      "status": "OK",
+      "detail": "Período sincronizado y curva de avance visible."
+    }
+  ],
+  "errors": []
+}

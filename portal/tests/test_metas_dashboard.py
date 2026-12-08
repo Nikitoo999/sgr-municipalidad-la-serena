@@ -7,9 +7,10 @@ from django.urls import reverse
 
 from operaciones.calculos import calcular_cumplimiento, registros_contados, semaforo
 from operaciones.models import (
-    Activity, EmployeeDayOff, EmployeeFeedback, EmployeeGoalAssignment, Evidence, Task, TubeEntry,
+    Activity, EmployeeDayOff, EmployeeFeedback, EmployeeGoalAssignment, Evidence, PeriodTransfer, Task, TubeEntry,
 )
 from operaciones.periodos import cerrar_trimestre
+from portal.dashboard import serie_ritmo
 from sgr_core.models import InstitutionalGoal, Period, Position, PositionItemGoal, ProjectItem, RolePermission
 
 from .helpers import TEST_STORAGES, ensure_roles, make_delegation, make_employee, make_user
@@ -188,6 +189,13 @@ class MetasDashboardTests(TestCase):
         self.assertEqual(result["bonus"], Decimal("10"))
         self.assertEqual(result["porcentaje"], Decimal("120.00"))
 
+    def test_grafico_incluye_aprobacion_antes_del_inicio_del_periodo_activado(self):
+        activity = self._activity(5)
+        Activity.objects.filter(pk=activity.pk).update(
+            approved_period=self.period, approved_on=date(2026, 9, 29), credited_employee=self.ana,
+        )
+        self.assertEqual(serie_ritmo([self.ana], self.period, self.period.end_date)["real_final"], Decimal("10.0"))
+
     def test_ausencias_solapadas_y_limites_del_semaforo(self):
         self.period.start_date, self.period.end_date = date(2026, 10, 5), date(2026, 10, 9)
         for start, end in ((5, 6), (6, 7)):
@@ -203,11 +211,19 @@ class MetasDashboardTests(TestCase):
         self.assertEqual(semaforo(Decimal("0"), Decimal("0")), "verde")
 
     def test_cierre_conserva_resultado_nombre_y_alcance_historico(self):
-        self._activity(5)
+        approved = self._activity(5)
+        Activity.objects.filter(pk=approved.pk).update(
+            approved_period=self.period, approved_on=date(2026, 10, 5), credited_employee=self.ana,
+        )
         self._activity(8)
         with patch("operaciones.resultados_metas.timezone.localdate", return_value=date(2026, 10, 6)):
             cerrar_trimestre(self.period, self.next_period, self.admin)
         self.period.refresh_from_db()
+        self.next_period.refresh_from_db()
+        self.assertIsNotNone(self.next_period.activated_at)
+        transfer = PeriodTransfer.objects.get(origin=self.period, tube__source_task=self.task)
+        self.assertEqual((transfer.destination_id, transfer.tube.carried_to_period_id),
+                         (self.next_period.pk, self.next_period.pk))
         self.ana.delegation = self.d3
         self.ana.position = None
         self.ana.save()

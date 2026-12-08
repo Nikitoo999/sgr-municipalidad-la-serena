@@ -1,15 +1,13 @@
 from django import forms
 from django.contrib import admin
-from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.utils import timezone
 from .models import (
     Task, Activity, Evidence, Employee, TaskReassignment, Benefit,
     EmployeeDayOff, EmployeeFeedback, TubeEntry,
 )
 
-from portal.access import AdminScopedMixin, _is_jefatura, _is_funcionario
-from .tareas_tubos import guardar_tarea_en_tubo
+from portal.access import AdminScopedMixin
+from .tareas_tubos import guardar_tarea_en_tubo, vincular_tubo
 
 
 
@@ -18,13 +16,20 @@ class EvidenceInline(admin.TabularInline):
     model = Evidence
     extra = 0
     fields = ('image_url', 'file', 'is_validated', 'created_at')
-    readonly_fields = ('created_at',)
+    readonly_fields = ('image_url', 'file', 'is_validated', 'created_at')
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
 
 
 class ActivityInline(admin.TabularInline):
     model = Activity
     extra = 0
     fields = ('name', 'execution_date')
+
+    def has_add_permission(self, request, obj):
+        return (obj is None or obj.status != "Completada") and super().has_add_permission(request, obj)
 
 
 #Admin Pro: validación con clean() ----------
@@ -48,23 +53,6 @@ class TaskForm(forms.ModelForm):
                     f"({period.start_date:%d/%m/%Y} - {period.end_date:%d/%m/%Y})."
                 )
         return cleaned_data
-
-
-#Admin Pro: acción personalizada ----------
-@admin.action(description="Validar evidencias seleccionadas")
-def validate_evidences(modeladmin, request, queryset):
-    if not request.user.is_superuser and not _is_jefatura(request):
-        modeladmin.message_user(
-            request,
-            "No tienes permiso para validar evidencias (solo Jefatura o superusuario).",
-            level=messages.ERROR,
-        )
-        return
-    # update() no dispara auto_now, por eso se actualiza updated_at a mano
-    updated = queryset.filter(is_validated=False).update(
-        is_validated=True, updated_at=timezone.now()
-    )
-    modeladmin.message_user(request, f"{updated} evidencia(s) validada(s).")
 
 
 @admin.register(Employee)
@@ -105,9 +93,15 @@ class TaskAdmin(AdminScopedMixin, admin.ModelAdmin):
     readonly_fields = ('created_at', 'updated_at')
     inlines = [ActivityInline]
 
+    def get_readonly_fields(self, request, obj=None):
+        return (*self.readonly_fields, 'status')
+
     def save_model(self, request, obj, form, change):
         if change:
             super().save_model(request, obj, form, change)
+            entry, _ = vincular_tubo(obj, request.user, buscar_migracion_anterior=True)
+            entry.title, entry.due_date, entry.responsible = obj.title, obj.due_date, obj.assigned_to
+            entry.save(update_fields=["title", "due_date", "responsible", "updated_at"])
         else:
             guardar_tarea_en_tubo(obj, request.user)
 
@@ -122,6 +116,13 @@ class ActivityAdmin(AdminScopedMixin, admin.ModelAdmin):
     readonly_fields = ('created_at', 'updated_at')
     inlines = [EvidenceInline]
 
+    def save_model(self, request, obj, form, change):
+        task = Task.alive.select_for_update().get(pk=obj.task_id)
+        if task.status == "Completada":
+            raise PermissionDenied("La tarea ya está cerrada.")
+        super().save_model(request, obj, form, change)
+        vincular_tubo(obj.task, request.user, buscar_migracion_anterior=True)
+
 
 @admin.register(Evidence)
 class EvidenceAdmin(AdminScopedMixin, admin.ModelAdmin):
@@ -131,7 +132,14 @@ class EvidenceAdmin(AdminScopedMixin, admin.ModelAdmin):
     list_select_related = ('activity',)
     ordering = ('-created_at',)
     readonly_fields = ('created_at', 'updated_at')
-    actions = [validate_evidences]
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(TaskReassignment)
@@ -182,3 +190,8 @@ class TubeEntryAdmin(admin.ModelAdmin):
     list_select_related = ('delegation', 'responsible__user')
     ordering = ('-request_date',)
     readonly_fields = ('verification_code', 'created_at', 'updated_at')
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj and obj.source_task_id:
+            return (*self.readonly_fields, 'title', 'due_date', 'responsible', 'status', 'completed_at', 'proof_image')
+        return self.readonly_fields

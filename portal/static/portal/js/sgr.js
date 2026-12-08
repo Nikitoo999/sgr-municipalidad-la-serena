@@ -181,19 +181,31 @@
     socket._sgr.state = wsState;
   }
 
-  function handleAttentionEvent(data) {
-    if (!document.getElementById('attentionResults')) return;
+  var attentionRefresh;
 
+  function cancelAttentionRefresh() {
+    if (attentionRefresh) attentionRefresh.abort();
+  }
+
+  function handleAttentionEvent(data) {
+    if (document.hidden || !document.hasFocus() || !document.getElementById('attentionResults')) return;
+
+    cancelAttentionRefresh();
+    var refresh = new AbortController();
+    attentionRefresh = refresh;
     fetch(window.location.href, {
       headers: { 'X-Requested-With': 'XMLHttpRequest' },
-      credentials: 'same-origin'
+      credentials: 'same-origin',
+      signal: refresh.signal
     })
       .then(function (resp) { return resp.text(); })
       .then(function (html) {
+        if (refresh.signal.aborted || document.hidden || !document.hasFocus()) return;
         var page = new DOMParser().parseFromString(html, 'text/html');
         var results = page.getElementById('attentionResults');
-        if (!results) return;
-        document.getElementById('attentionResults').replaceWith(results);
+        var currentResults = document.getElementById('attentionResults');
+        if (!results || !currentResults) return;
+        currentResults.replaceWith(results);
         if (!window.Swal || !results.querySelector('[data-attention-id="' + Number(data.id) + '"]')) return;
         var label = data.action === 'updated' ? 'Atención actualizada' : 'Nueva atención ingresada';
         window.Swal.fire({
@@ -207,7 +219,10 @@
         });
       })
       .catch(function (err) {
-        console.error('[SGR WS] Error al refrescar la lista:', err);
+        if (!refresh.signal.aborted) console.error('[SGR WS] Error al refrescar la lista:', err);
+      })
+      .finally(function () {
+        if (attentionRefresh === refresh) attentionRefresh = null;
       });
   }
 
@@ -218,6 +233,10 @@
   );
 
   if (isAttentionsList) {
+    window.addEventListener('blur', cancelAttentionRefresh);
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) cancelAttentionRefresh();
+    });
     console.log('[SGR WS] Inicializando WebSocket de atenciones...');
     connectWebSocket();
   }
@@ -283,6 +302,8 @@
         }
       });
     });
+    var submitButton = ctx.form.querySelector('[data-context-submit]');
+    if (submitButton) submitButton.hidden = true;
   });
 
   var logoutForm = document.getElementById('logoutForm');

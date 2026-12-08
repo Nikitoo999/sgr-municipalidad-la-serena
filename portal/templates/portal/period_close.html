@@ -9,7 +9,7 @@
 <section class="card" aria-labelledby="ruleTitle">
   <h2 id="ruleTitle">Regla de término de trimestre</h2>
   <p>Al cerrar un trimestre, las solicitudes del tubo (Ingresado, Pendiente o En proceso) y las atenciones abiertas (Ingresada o En gestión) pasan al trimestre siguiente marcadas como <span class="badge b-prio">PRIORITARIO</span> y generan un aviso en la barra superior y en Inicio. El período queda cerrado y no se modifica salvo reapertura con motivo, que queda en la auditoría (RN-013).</p>
-  {% if not can_manage %}<p class="meta">Cerrar o reabrir un trimestre corresponde al superadministrador. Aquí ves los pendientes de tu alcance.</p>{% endif %}
+  {% if not can_manage %}<p class="meta">Cerrar o reabrir un trimestre corresponde al coordinador o al superadministrador. Aquí ves los pendientes de tu alcance.</p>{% endif %}
 </section>
 
 {% if not seleccionado %}
@@ -27,8 +27,9 @@
   </form>
   <p class="meta" style="margin-top:10px">
     {% if termino_vencido %}El período terminó el {{ seleccionado.end_date|date:"d/m/Y" }}: corresponde cerrarlo.{% else %}El período sigue vigente hasta el {{ seleccionado.end_date|date:"d/m/Y" }}.{% endif %}
-    Pendientes {% if is_all_scope %}de todas las delegaciones{% else %}de tu alcance{% endif %}: {{ tubos|length }} solicitud{{ tubos|length|pluralize:"es" }} del tubo y {{ atenciones|length }} atenci{{ atenciones|length|pluralize:"ón,ones" }}.
-    Las tareas de la agenda se traspasan desde <a href="{% url 'pending_transfer' %}">Pendientes a traspasar</a>.
+    Pendientes {% if is_all_scope %}de todas las delegaciones{% else %}de tu alcance{% endif %}: {{ total_tubos }} solicitud{{ tubos|length|pluralize:"es" }} del tubo y {{ total_atenciones }} atenci{{ atenciones|length|pluralize:"ón,ones" }}.
+    {% if total_tubos > 200 or total_atenciones > 200 %}La vista previa muestra hasta 200 registros de cada listado.{% endif %}
+    {% if missing_tasks %}También se incorporarán al tubo {{ missing_tasks|length }} tareas abiertas de Agenda.{% endif %}
   </p>
 
   <div class="tablewrap">
@@ -44,7 +45,8 @@
     <tr><td>Atención</td><td>{{ a.number }}</td><td>{{ a.neighbor.full_name }} · {{ a.description|truncatechars:70 }}</td><td>{{ a.delegation.code }}</td><td>{{ a.get_status_display }}</td>
       <td>{% if a.priority %}<span class="badge b-prio">PRIORITARIO</span>{% else %}<span class="meta">Pasará con prioridad</span>{% endif %}</td></tr>
     {% endfor %}
-    {% if not tubos and not atenciones %}<tr><td colspan="6" class="meta">No hay pendientes: el trimestre se puede cerrar limpio.</td></tr>{% endif %}
+    {% for task in missing_tasks %}<tr><td>Agenda</td><td>{{ task.code }}</td><td>{{ task.title }}</td><td>{{ task.goal.delegation.code }}</td><td>{{ task.status }}</td><td>Pasará con prioridad</td></tr>{% endfor %}
+    {% if not tubos and not atenciones and not missing_tasks %}<tr><td colspan="6" class="meta">No hay pendientes: el trimestre se puede cerrar limpio.</td></tr>{% endif %}
     </tbody>
   </table>
   </div>
@@ -59,6 +61,7 @@
       {% for d in destinos %}<option value="{{ d.pk }}">{{ d.name }}</option>{% endfor %}
       {% if siguiente_nuevo %}<option value="nuevo">Crear «{{ siguiente_nuevo }}»</option>{% endif %}
     </select>
+    {% if new_form %}{{ new_form.as_p }}{% endif %}
     <label class="checkrow"><input type="checkbox" name="confirmar" value="1" required><span>Revisé los pendientes y entiendo que {{ seleccionado.name }} quedará cerrado.</span></label>
     <div><button class="btn primary" type="submit">{% sgr_icon 'lock' 16 %} Cerrar trimestre y traspasar pendientes con prioridad</button></div>
   </form>
@@ -81,6 +84,15 @@
     <div><button class="btn ghost" type="submit">Reabrir período</button></div>
   </form>
   {% endif %}
+</section>
+{% endif %}
+{% if history_page.paginator.count %}
+<section class="card">
+  <h2>Historial de traspasos</h2>
+  <table><thead><tr><th>Registro</th><th>Delegación</th><th>Origen</th><th>Destino</th><th>Estado en origen</th></tr></thead>
+  <tbody>{% for t in history_page %}<tr><td>{{ t.code }} · {{ t.description }}</td><td>{{ t.delegation.code }}</td><td>{{ t.origin.name }}</td><td>{{ t.destination.name }}</td><td>Traspasado</td></tr>{% endfor %}</tbody></table>
+  {% if history_page.has_previous %}<a href="{% querystring historial=history_page.previous_page_number %}">Anterior</a>{% endif %}
+  {% if history_page.has_next %}<a href="{% querystring historial=history_page.next_page_number %}">Siguiente</a>{% endif %}
 </section>
 {% endif %}
 {% endblock %}
