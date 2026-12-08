@@ -109,6 +109,7 @@ def cerrar_trimestre(period, destino, user):
     Devuelve ``{"tubos": n, "atenciones": m, "avisos": k}``.
     """
     from operaciones.models import Notice, PeriodTransfer, Task, TubeStatusChange
+    from operaciones.resultados_metas import capturar_resultados
     from operaciones.tareas_tubos import vincular_tubo
 
     locked = Period.objects.select_for_update().get(pk=period.pk)
@@ -124,6 +125,7 @@ def cerrar_trimestre(period, destino, user):
     for task in Task.alive.filter(goal__period=locked, goal__deleted_at__isnull=True,
                                   tube_entry__isnull=True).exclude(status="Completada"):
         vincular_tubo(task, user=user, buscar_migracion_anterior=True)
+    capturar_resultados(locked)
     tubos, atenciones = pendientes(locked)
     motivo = f"Traspaso con prioridad desde {locked.name}"
     por_delegacion = {}

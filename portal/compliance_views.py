@@ -19,9 +19,10 @@ from . import access
 from .access import ModulePermissionMixin
 from .audit import audit
 from .goals_views import funcionarios_del_alcance
-from .period_context import active_delegation_id, active_period, available_periods, operational_records
+from .period_context import active_period, available_periods
 from django.core.exceptions import PermissionDenied
 from django.views import View
+from operaciones.metas import con_asignaciones
 from operaciones.models import EmployeeDayOff, EmployeeFeedback
 from .modules import MODULE_ICONS, MODULE_LABELS
 
@@ -42,10 +43,10 @@ class ComplianceView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         filas = []
         if periodo:
             hoy = timezone.localdate()
-            delegation_id = active_delegation_id(self.request)
-            tubos = operational_records(self.request)["tubes"]
-            for emp in funcionarios_del_alcance(self.request):
-                cumplimiento = calcular_cumplimiento(emp, periodo, hoy, delegation_id=delegation_id, tubos=tubos)
+            for emp in con_asignaciones(funcionarios_del_alcance(self.request, periodo), periodo):
+                closed = next(iter(getattr(emp, "closed_goal_results", ())), None)
+                delegation_id = closed.delegation_id if closed else (emp.assigned_delegation or emp.delegation_id)
+                cumplimiento = calcular_cumplimiento(emp, periodo, hoy, delegation_id=delegation_id)
                 for fila in cumplimiento["items"]:
                     logro = min(fila["razon"], TOPE_CUMPLIMIENTO) * 100
                     fila["logro_pct"] = logro.quantize(DECIMO)
@@ -55,7 +56,7 @@ class ComplianceView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
                 ).order_by("-date", "-pk")
                 filas.append({
                     "empleado": emp,
-                    "libres": len(dias_libres(emp, periodo)),
+                    "libres": cumplimiento["libres"] if cumplimiento["items"] else len(dias_libres(emp, periodo)),
                     "cumplimiento": cumplimiento,
                     "esperado_pct": (cumplimiento["esperado"] * 100).quantize(DECIMO),
                     "comentarios": list(comentarios),

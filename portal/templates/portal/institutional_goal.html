@@ -1,0 +1,44 @@
+{% extends 'portal/base.html' %}
+{% load static %}
+{% block title %}{{ goal.name|default:"Nueva meta institucional" }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'portal/css/crud.css' %}">{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="Ruta"><a href="{% url 'goals' %}{% if goal.pk %}?periodo={{ goal.period_id }}{% endif %}">Metas institucionales</a></nav>
+<div class="titlebar"><h1>{{ goal.name|default:"Nueva meta institucional" }}</h1></div>
+{% if form %}
+<form method="post" class="card goal-form">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <fieldset>
+    <legend>Indicadores de medición</legend>
+    {{ items.management_form }}
+    {{ items.non_form_errors }}
+    {% for item in items %}{{ item.as_p }}{% endfor %}
+  </fieldset>
+  <button class="btn primary" type="submit">Guardar meta</button>
+</form>
+{% else %}
+<section class="card">
+  <p>{{ goal.delegation.name }} · {{ goal.period.name }} · Ponderación {{ goal.weight }} %</p>
+  {% if goal.description %}<p>{{ goal.description }}</p>{% endif %}
+  <h2>Indicadores de medición</h2>
+  <ul>
+    {% for item in measurements %}
+    <li>{{ item.name }} · {{ item.target_value }} {{ item.unit_of_measure }} (línea base {{ item.baseline }})</li>
+    {% empty %}<li>Sin indicadores configurados.</li>{% endfor %}
+  </ul>
+  {% if goal.deleted_at %}
+  <p>Desactivada</p>
+  {% elif goal.period.status == 'Cerrado' %}
+  <p>Período cerrado</p>
+  {% else %}
+    {% if can_edit_goal %}<a class="btn soft" href="{% url 'institutional_goal_edit' goal.pk %}">Editar</a>{% endif %}
+    {% if can_disable_goal %}
+    <form method="post" action="{% url 'institutional_goal_disable' goal.pk %}">
+      {% csrf_token %}<button class="btn soft" type="submit">Desactivar meta</button>
+    </form>
+    {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -72,11 +72,36 @@ class PeriodAdmin(admin.ModelAdmin):
     list_filter = ('status', 'quarter')
     search_fields = ('name',)
     ordering = ('-start_date',)
-    readonly_fields = ('created_at', 'updated_at')
+    readonly_fields = ('status', 'created_at', 'updated_at')
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and (obj is None or obj.status != "Cerrado")
+
+    def has_delete_permission(self, request, obj=None):
+        return obj is not None and obj.status != "Cerrado" and super().has_delete_permission(request, obj)
+
+
+class ClosedGoalAdminMixin:
+    def _locked(self, obj):
+        goal = getattr(obj, "goal", obj)
+        return goal.deleted_at is not None or goal.period.status == "Cerrado"
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and (obj is None or not self._locked(obj))
+
+    def has_delete_permission(self, request, obj=None):
+        return obj is not None and not self._locked(obj) and super().has_delete_permission(request, obj)
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "period":
+            kwargs["queryset"] = Period.alive.exclude(status="Cerrado")
+        if db_field.name == "goal":
+            kwargs["queryset"] = InstitutionalGoal.alive.exclude(period__status="Cerrado")
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
 
 @admin.register(InstitutionalGoal)
-class InstitutionalGoalAdmin(admin.ModelAdmin):
+class InstitutionalGoalAdmin(ClosedGoalAdminMixin, admin.ModelAdmin):
     list_display = ('name', 'delegation', 'weight', 'period')
     list_filter = ('period', 'delegation')
     search_fields = ('name',)
@@ -85,9 +110,12 @@ class InstitutionalGoalAdmin(admin.ModelAdmin):
     ordering = ('-period__start_date', 'name')
     readonly_fields = ('created_at', 'updated_at')
 
+    def has_delete_permission(self, request, obj=None):
+        return False
+
 
 @admin.register(Achievement)
-class AchievementAdmin(admin.ModelAdmin):
+class AchievementAdmin(ClosedGoalAdminMixin, admin.ModelAdmin):
     list_display = ('goal', 'percentage', 'updated_at')
     list_filter = ('goal__delegation',)
     list_select_related = ('goal',)
@@ -96,7 +124,7 @@ class AchievementAdmin(admin.ModelAdmin):
 
 
 @admin.register(MeasurementItem)
-class MeasurementItemAdmin(admin.ModelAdmin):
+class MeasurementItemAdmin(ClosedGoalAdminMixin, admin.ModelAdmin):
     list_display = ('name', 'goal', 'unit_of_measure', 'baseline', 'target_value')
     list_filter = ('goal__delegation',)
     search_fields = ('name',)
@@ -143,7 +171,7 @@ class PositionAdmin(admin.ModelAdmin):
 
 
 @admin.register(PositionItemGoal)
-class PositionItemGoalAdmin(admin.ModelAdmin):
+class PositionItemGoalAdmin(ClosedGoalAdminMixin, admin.ModelAdmin):
     list_display = ('position', 'item', 'period', 'weight', 'target_value')
     list_filter = ('position', 'period')
     search_fields = ('position__name', 'item__name')

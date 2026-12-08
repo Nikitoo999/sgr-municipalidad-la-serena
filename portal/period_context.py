@@ -17,7 +17,7 @@ from sgr_core.models import Period
 from . import access
 
 SESSION_KEY = "active_period_id"
-LEGACY_PARAMS = {"goals": "periodo", "achievements": "periodo", "reports": "period"}
+LEGACY_PARAMS = {"home": "periodo", "goals": "periodo", "achievements": "periodo", "reports": "period"}
 
 
 def available_periods():

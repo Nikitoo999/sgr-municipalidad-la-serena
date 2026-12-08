@@ -8,67 +8,100 @@
   estado de los tubos. Se dibujan en SVG en el servidor (sin librerías externas).
 """
 
-from collections import Counter
+from bisect import bisect_left
+from collections import Counter, defaultdict
 from decimal import Decimal
 
+from django.db.models import Q
 from django.utils import timezone
 
 from operaciones.calculos import (
-    TOPE_CUMPLIMIENTO, calcular_cumplimiento, dias_habiles, registros_contados,
+    TOPE_CUMPLIMIENTO, calcular_cumplimiento, dias_habiles,
     resumen_equipo, semaforo,
 )
+from operaciones.metas import con_asignaciones, matrices_del_periodo
 from operaciones.models import TubeEntry
+from operaciones.resultados_metas import cierre_de_metas
 
 from . import access
-from .period_context import active_delegation_id, operational_records
+from .period_context import operational_records
 
-#: Máximo de funcionarios para el cálculo del equipo (el panel debe ser rápido).
-MAX_EQUIPO = 80
 CERO = Decimal("0")
 
 
-def _empleados(request):
-    """(empleados, alcance) del panel: el propio o el equipo visible."""
+def _resultados(request, period, hoy, comparar):
     from .goals_views import funcionarios_del_alcance
 
-    employee = getattr(request.user, "employee", None)
-    active = access.get_active_delegation(request)
-    if (
-        employee is not None and employee.position_id and employee.position.is_evaluated
-        and (active == access.ALL_DELEGATIONS or employee.delegation_id == getattr(active, "pk", None))
-    ):
-        return [employee], "personal"
-    if not access.get_access(request).can("achievements", "view"):
-        return [], ""
-    equipo = [e for e in funcionarios_del_alcance(request)[:MAX_EQUIPO] if e.position.is_evaluated]
-    return equipo, "equipo"
+    info = access.get_access(request)
+    if not info.can("achievements", "view"):
+        return []
+    employees = funcionarios_del_alcance(request, period, comparar=comparar)
+    snapshot = cierre_de_metas(period)
+    matrices = None
+    if not snapshot:
+        employees = con_asignaciones(employees.filter(
+            Q(position__is_evaluated=True) | Q(assigned_delegation__isnull=False)
+        ), period)
+        matrices = matrices_del_periodo(period)
+    rows = []
+    for emp in employees:
+        assigned = next(iter(emp.closed_goal_results if snapshot else emp.period_goal_assignments), None)
+        delegation = assigned.delegation if assigned else emp.delegation
+        rows.append({
+            "employee": emp, "delegation": delegation,
+            "position_name": (assigned.position_name if snapshot else assigned.position.name) if assigned else emp.position_label,
+            "result": calcular_cumplimiento(emp, period, hoy, delegation_id=delegation.pk, matrices=matrices),
+        })
+    return rows
 
 
-def ritmo_del_periodo(request, periodo, hoy=None):
+def _promedios(results):
+    if not results:
+        return None, None
+    return (
+        sum(result["porcentaje"] for result in results) / len(results),
+        sum(result["esperado"] for result in results) / len(results),
+    )
+
+
+def comparacion_delegaciones(request, filas):
+    groups = defaultdict(list)
+    delegations = {d.pk: d for d in access.allowed_delegations(request.user)}
+    for row in filas:
+        delegation = row["delegation"]
+        delegations[delegation.pk] = delegation
+        groups[delegation.pk].append(row["result"])
+    summary = []
+    for delegation in sorted(delegations.values(), key=lambda d: d.name):
+        group = groups[delegation.pk]
+        with_goals = [row for row in group if row["items"]]
+        actual, expected = _promedios(with_goals)
+        summary.append({
+            "name": delegation.name, "employees": len(group), "evaluated": len(with_goals),
+            "actual": actual, "expected": expected * 100 if expected is not None else None,
+        })
+    return summary
+
+
+def ritmo_del_periodo(request, periodo, hoy=None, *, comparar=False):
     hoy = hoy or timezone.localdate()
     if periodo is None:
         return None
-    empleados, alcance = _empleados(request)
+    info = access.get_access(request)
+    alcance = "personal" if info.role and info.role.scope == "own_records" else "equipo"
+    filas = _resultados(request, periodo, hoy, comparar)
     habiles = dias_habiles(periodo.start_date, periodo.end_date)
     dia_actual = sum(1 for d in habiles if d <= hoy)
     base = {
         "periodo": periodo, "alcance": alcance, "dia_actual": dia_actual,
         "dias_totales": len(habiles), "quedan": max(len(habiles) - dia_actual, 0),
+        "filas": filas, "empleados": [fila["employee"] for fila in filas],
+        "cumplimientos": [fila["result"] for fila in filas],
     }
-    if not empleados:
-        return {**base, "sin_datos": True}
-    delegation_id = active_delegation_id(request)
-    tubos = operational_records(request)["tubes"]
-    cumplimientos = [
-        calcular_cumplimiento(e, periodo, hoy, delegation_id=delegation_id, tubos=tubos)
-        for e in empleados
-    ]
-    con_metas = [c for c in cumplimientos if c["items"]]
+    con_metas = [c for c in base["cumplimientos"] if c["items"]]
     if not con_metas:
         return {**base, "sin_datos": True}
-    n = Decimal(len(con_metas))
-    real = sum(c["porcentaje"] for c in con_metas) / n
-    esperado = sum(c["esperado"] for c in con_metas) / n
+    real, esperado = _promedios(con_metas)
     pendiente = CERO
     for c in con_metas:
         for it in c["items"]:
@@ -86,8 +119,6 @@ def ritmo_del_periodo(request, periodo, hoy=None):
         "ritmo_sugerido": ritmo,
         "barra_real": min(real, Decimal("100")).quantize(Decimal("0.1")),
         "barra_esperada": min(esperado * 100, Decimal("100")).quantize(Decimal("0.1")),
-        "cumplimientos": cumplimientos,
-        "empleados": empleados,
     }
 
 
@@ -148,26 +179,36 @@ def serie_ritmo(empleados, periodo, hoy, cumplimientos=None, *, delegation_id=No
             for emp in empleados
         ]
     meta_total, por_dia = CERO, Counter()
-    for emp, c in zip(empleados, cumplimientos):
+    for c in cumplimientos:
         items_meta = {it["item"].pk for it in c["items"] if not it["es_tubo"]}
         meta_total += sum((Decimal(it["meta"]) for it in c["items"] if not it["es_tubo"]), CERO)
-        for dia, item_id in registros_contados(emp, periodo, delegation_id=delegation_id):
-            if item_id in items_meta:
+        for dia, item_id in c["registros"]:
+            if item_id in items_meta and dia <= hoy:
                 por_dia[dia] += 1
     if meta_total <= 0:
         return None
+
+    # El eje usa días hábiles, pero una aprobación puede ser anterior al
+    # inicio calendario del período activado o caer en un día inhábil.
+    transcurridos = [dia for dia in habiles if dia <= hoy]
+    por_habil = Counter()
+    if transcurridos:
+        for dia, total in por_dia.items():
+            indice = min(bisect_left(transcurridos, dia), len(transcurridos) - 1)
+            por_habil[transcurridos[indice]] += total
+
     real, esperado, acumulado = [], [], 0
     for i, dia in enumerate(habiles, start=1):
         esperado.append(Decimal(i) / Decimal(len(habiles)) * 100)
         if dia <= hoy:
-            acumulado += por_dia.get(dia, 0)
+            acumulado += por_habil[dia]
             real.append(Decimal(acumulado) / meta_total * 100)
     maximo = float(max([Decimal(100)] + real))
     return {
         "ancho": ANCHO, "alto": ALTO, "margen": MARGEN,
         "puntos_real": _puntos(real, len(habiles), maximo),
         "puntos_esperado": _puntos(esperado, len(habiles), maximo),
-        "real_final": (real[-1] if real else CERO).quantize(Decimal("0.1")),
+        "real_final": (Decimal(por_dia.total()) / meta_total * 100).quantize(Decimal("0.1")),
         "maximo": round(maximo),
         "y_100": ALTO - MARGEN - (ALTO - 2 * MARGEN) * 100 / maximo,
     }

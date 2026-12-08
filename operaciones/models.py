@@ -274,6 +274,46 @@ class Employee(BaseModel):
                 })
 
 
+class EmployeeGoalAssignment(BaseModel):
+    """Valores de la matriz asignada a un funcionario para el trimestre."""
+
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name="goal_assignments")
+    period = models.ForeignKey(Period, on_delete=models.PROTECT, related_name="employee_goal_assignments")
+    position = models.ForeignKey(Position, on_delete=models.PROTECT)
+    delegation = models.ForeignKey(Delegation, on_delete=models.PROTECT)
+    item = models.ForeignKey(ProjectItem, on_delete=models.PROTECT)
+    weight = models.DecimalField(max_digits=5, decimal_places=2)
+    target_value = models.DecimalField(max_digits=10, decimal_places=2)
+
+    class Meta:
+        db_table = "asignacion_meta_funcionario"
+        constraints = [
+            models.UniqueConstraint(fields=["period", "employee", "item"], name="uniq_period_employee_goal_item"),
+        ]
+
+
+class GoalPeriodSnapshot(models.Model):
+    period = models.OneToOneField(Period, on_delete=models.PROTECT, related_name="goal_snapshot")
+    closed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "cierre_resultados_metas"
+
+
+class EmployeeGoalResult(models.Model):
+    snapshot = models.ForeignKey(GoalPeriodSnapshot, on_delete=models.CASCADE, related_name="results")
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name="goal_results")
+    delegation = models.ForeignKey(Delegation, on_delete=models.PROTECT)
+    position_name = models.CharField(max_length=60)
+    data = models.JSONField()
+
+    class Meta:
+        db_table = "resultado_meta_funcionario"
+        constraints = [
+            models.UniqueConstraint(fields=["snapshot", "employee"], name="uniq_closed_goal_result"),
+        ]
+
+
 class TaskReassignment(BaseModel):
     task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="reassignments", verbose_name="Tarea Derivada")
     original_employee = models.ForeignKey(Employee, on_delete=models.RESTRICT, related_name="original_reassignments", verbose_name="Funcionario Original")

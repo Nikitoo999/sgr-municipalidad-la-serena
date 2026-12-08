@@ -171,6 +171,7 @@ def sgr_context(request):
         for message in storage
     ]
 
+    goal_modules = ("goals", "positions", "items", "achievements", "reports", "periods")
     return {
         # Página abierta dentro de la ventana emergente (portal.modal).
         "sgr_active_period": active_period(request) if request.user.is_authenticated else None,
@@ -191,7 +192,10 @@ def sgr_context(request):
         "sgr_can_view_tasks": info.can("tasks", "view"),
         "sgr_can_view_users": info.can("users", "view"),
         "sgr_can_view_organizations": info.can("organizations", "view"),
-        "sgr_menu": menu,
+        "sgr_menu": [item for item in menu if item["key"] not in goal_modules],
+        "sgr_goal_menu": [item for item in menu if item["key"] in goal_modules],
+        "sgr_goal_modules": goal_modules,
+        "sgr_can_assign_goals": info.can("goals", "edit") and info.role.scope != "own_records",
         "sgr_maintenance": [item for item in menu if item["maintenance"]],
         "sgr_can_view_tubes": info.can("achievements", "view"),
         "sgr_display_name": display_name,

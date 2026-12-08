@@ -55,14 +55,18 @@ a{color:var(--muni)}
 /* ==================== Campos ==================== */
 .field{margin-bottom:16px}
 .fl{display:block;font-weight:600;font-size:13.5px;margin-bottom:5px}
-.in{
+.in,.goal-form :where(input:not([type=checkbox],[type=hidden]),select,textarea){
   width:100%;height:40px;padding:0 12px;
   border:1px solid var(--line);border-radius:8px;
   font:inherit;background:#fff;color:var(--ink);
   transition:border-color .15s;
 }
-.in:focus{border-color:var(--muni);outline:none;box-shadow:0 0 0 3px rgba(146,0,0,.12)}
-.in[aria-invalid="true"]{border-color:var(--bad)}
+.in:focus,.goal-form :where(input:not([type=checkbox],[type=hidden]),select,textarea):focus{border-color:var(--muni);outline:none;box-shadow:0 0 0 3px rgba(146,0,0,.12)}
+.in[aria-invalid="true"],.goal-form [aria-invalid="true"]{border-color:var(--bad)}
+.goal-form{max-width:42rem}
+.goal-form p{margin-bottom:12px}
+.goal-form p:not(:has(input[type=checkbox]))>label{display:block;margin-bottom:5px;font-weight:600}
+.goal-form textarea{height:96px;padding-block:8px;resize:vertical}
 .err-slot{min-height:0}
 .err-slot .err{
   color:var(--bad);font-size:12.5px;margin-top:4px;
@@ -164,6 +168,13 @@ a{color:var(--muni)}
 .nav a{display:flex;align-items:center;gap:10px;padding:10px 14px;margin-bottom:4px;border-radius:8px;color:var(--muted);text-decoration:none;font-weight:500;border-left:4px solid transparent}
 .nav a:hover{background:#f1f2f4;color:var(--ink)}
 .nav a[aria-current=page]{background:var(--muni-tint);color:var(--muni);font-weight:700;border-left-color:var(--muni)}
+.nav-section summary{display:flex;align-items:center;gap:10px;padding:10px 14px 10px 18px;margin-bottom:4px;border-radius:8px;color:var(--muted);cursor:pointer;list-style:none}
+.nav-section summary::-webkit-details-marker{display:none}
+.nav-section summary:hover,.nav-section[open]>summary{background:var(--muni-tint);color:var(--muni)}
+.nav-section a{margin-left:12px;font-size:.9em}
+.nav-caret{margin-left:auto;width:.45em;height:.45em;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg)}
+.nav-section[open] .nav-caret{transform:rotate(45deg)}
+.nav-section summary:focus-visible,.nav a:focus-visible{outline:2px solid var(--muni);outline-offset:-2px}
 main{padding:24px 32px 40px;min-width:0;outline:none}
 .crumbs{color:var(--muted);margin-bottom:6px}
 .titlebar{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:16px}
@@ -183,6 +194,14 @@ main{padding:24px 32px 40px;min-width:0;outline:none}
 .mcard .mt b{display:block;font-size:15px;color:var(--ink)}
 .mcard .mt span{color:var(--muted);font-size:13px}
 h2.sec{font-size:18px;margin-top:8px}
+.dashboard-period{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0}
+.dashboard-period select{min-height:38px;max-width:100%;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#fff;color:var(--ink)}
+.dashboard-panel{margin:16px 0}
+.dashboard-panel h2{color:var(--muni);margin:0 0 10px}
+.dashboard-panel .tablewrap{overflow:auto}
+.dashboard-panel table{width:100%;border-collapse:collapse;text-align:left}
+.dashboard-panel th,.dashboard-panel td{padding:10px 12px;border-bottom:1px solid var(--line)}
+.dashboard-panel thead{background:var(--muni-tint)}
 
 /* ==================== Estados ==================== */
 .state{background:#fff;border:1px dashed #c6ccd4;border-radius:10px;padding:40px 24px;text-align:center}
@@ -194,8 +213,8 @@ h2.sec{font-size:18px;margin-top:8px}
 
 @media (max-width:900px){
   .shell{grid-template-columns:1fr}
-  .side{position:fixed;left:0;top:var(--header-h);bottom:0;height:auto;width:var(--side-w);transform:translateX(-100%);transition:transform .2s;z-index:25;overflow:auto;box-shadow:6px 0 24px rgba(0,0,0,.12)}
-  body.nav-open .side{transform:none}
+  .side{position:fixed;left:0;top:var(--header-h);bottom:0;height:auto;width:var(--side-w);visibility:hidden;transform:translateX(-100%);transition:transform .2s;z-index:25;overflow:auto;box-shadow:6px 0 24px rgba(0,0,0,.12)}
+  body.nav-open .side{visibility:visible;transform:none}
   .menu-btn{display:inline-flex}
   .side-who{display:block}
   main{padding:18px 16px 40px}
@@ -207,6 +226,7 @@ h2.sec{font-size:18px;margin-top:8px}
   .out{padding:0;width:38px}
   .titlebar h1{font-size:22px}
 }
+@media (prefers-reduced-motion:reduce){.side{transition:none}}
 @media (max-width:560px){.dpill select,.dpill .dp-tx{max-width:150px;font-size:13px}.brand-tx small{display:none}}
 
 /* ==================== Responsive ==================== */
@@ -336,6 +356,24 @@ body.smodal-open{overflow:hidden}
 /* Campana de avisos y alertas */
 .bell-link{position:relative;display:grid;place-items:center;width:42px;height:42px;border-radius:12px;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.35);flex:none}
 .bell-link:hover,.bell-link:focus-visible{background:rgba(255,255,255,.24)}
+@media(max-width:560px){
+  .top{gap:4px;padding-inline:8px}
+  .menu-btn{flex:0 0 36px}
+  .brand{flex:none}
+  .brand-logo-box{padding:0}
+  .brand-logo{width:clamp(52px,17vw,95px);height:auto}
+  .brand-tx,.deleg-switch .ds-ic,.user-caret{display:none}
+  .who,.user-trigger{gap:4px}
+  .who{min-width:0}
+  .deleg-switch{gap:3px;padding-inline:5px}
+  .deleg-switch .ds-caret,.deleg-switch .ds-lock{width:9px}
+  .deleg-switch:not(.period-switch) .ds-lock svg{width:9px}
+  .period-switch{flex:0 1 auto}
+  .period-switch select{width:min(23vw,max(54px,calc(100vw - 264px)),129px);min-width:0;max-width:100%;padding-inline:6px 16px}
+  .period-switch .ds-caret{right:5px}
+  .bell-link{width:32px;height:36px}
+  .user-trigger .avatar{width:32px;height:32px}
+}
 .bell-count{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#ffd166;color:#3d2a00;font-size:12px;font-weight:700;display:grid;place-items:center;border:2px solid var(--muni)}
 /* Ritmo del período (Inicio) */
 .ritmo-track{position:relative;height:14px;border-radius:999px;background:var(--off-bg);margin:10px 0 6px;overflow:visible}
@@ -375,7 +413,7 @@ body.smodal-open{overflow:hidden}
   }
   .side[data-ready]:is([data-main-expanded], :has(:focus-visible)) .side-main { width: 228px; }
   .side[data-ready] .nav { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
-  .side[data-ready] .nav a, .side[data-ready] button {
+  .side[data-ready] .nav :is(a,summary), .side[data-ready] button {
     display: flex;
     align-items: center;
     gap: 11px;
@@ -402,8 +440,11 @@ body.smodal-open{overflow:hidden}
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .side[data-ready] :is(a,button):hover { color: var(--ink); background: #f2eeee; }
-  .side[data-ready] :is(a,button):focus-visible { outline-offset: -3px; }
+  .side[data-ready] .nav-section[open] > summary { background: var(--muni-tint); color: var(--muni-dark); }
+  .side[data-ready]:is([data-main-expanded], :has(:focus-visible)) .nav-section a { padding-inline-start: 24px; }
+  .side[data-ready]:is([data-main-expanded], :has(:focus-visible)) .side-main .nav a span { white-space: normal; }
+  .side[data-ready] :is(a,button,summary):hover { color: var(--ink); background: #f2eeee; }
+  .side[data-ready] :is(a,button,summary):focus-visible { outline-offset: -3px; }
   .side[data-ready] .nav [aria-current=page],
   .side[data-ready]:has(.maintenance-panel [aria-current=page]) .maintenance-toggle {
     color: var(--muni-dark);

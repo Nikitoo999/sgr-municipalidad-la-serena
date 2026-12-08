@@ -1,0 +1,14 @@
+{% extends 'portal/base.html' %}
+{% load static %}
+{% block title %}Asignar metas{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'portal/css/crud.css' %}">{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="Ruta"><a href="{% url 'goals' %}">Metas institucionales</a></nav>
+<h1>Asignar metas por cargo</h1>
+<form method="post" class="card goal-form">
+  {% csrf_token %}
+  <p>La asignación fija los ítems, metas y ponderadores vigentes del cargo para el período.</p>
+  {{ form.as_p }}
+  <button type="submit" class="btn primary">Asignar metas</button>
+</form>
+{% endblock %}

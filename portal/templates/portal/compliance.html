@@ -41,9 +41,9 @@
 {% if sin_registros %}<p class="meta" role="status">Sin registros</p>{% endif %}
 <p class="meta">Cada ítem cuenta hasta el {{ tope_pct }} %. Suman las actividades con evidencia aprobada y las atenciones con validación aprobada (máximo 7 por día).</p>
 
-{# Resumen de la delegación: puntaje de equipo, actividad reciente e ítems a reforzar #}
+{% if sgr_role.scope != 'own_records' %}
 <section class="card" aria-labelledby="teamTitle" style="margin-bottom:16px">
-  <h2 id="teamTitle">Resumen de la delegación · {{ periodo.name }}</h2>
+  <h2 id="teamTitle">{% if sgr_active_is_all %}Resumen municipal{% else %}Resumen de la delegación{% endif %} · {{ periodo.name }}</h2>
   {% if equipo %}
   <p>
     <strong>Puntaje del equipo: {{ equipo.porcentaje }} %</strong> · avance esperado a hoy {{ equipo.esperado_pct }} %
@@ -82,6 +82,7 @@
   </table>
   </div>
 </section>
+{% endif %}
 
 {% for fila in filas %}
 {% with c=fila.cumplimiento %}

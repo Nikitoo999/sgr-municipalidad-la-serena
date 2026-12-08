@@ -1,0 +1,176 @@
+{
+  "browser": "Edg/158.0.4370.61",
+  "results": [
+    {
+      "name": "Dashboard administrador",
+      "status": "OK",
+      "detail": "6 filas; acceso a asignación administrador"
+    },
+    {
+      "name": "Dashboard coordinador",
+      "status": "OK",
+      "detail": "3 filas; acceso a asignación 403"
+    },
+    {
+      "name": "Dashboard delegado",
+      "status": "OK",
+      "detail": "13 filas; acceso a asignación 403"
+    },
+    {
+      "name": "Dashboard funcionario",
+      "status": "OK",
+      "detail": "2 filas; acceso a asignación 403"
+    },
+    {
+      "name": "Cumplimiento ponderado, ausencia, conteo y alcance personal",
+      "status": "OK",
+      "detail": [
+        [
+          "Visitas QA",
+          "50,00",
+          "4,00",
+          "7",
+          "120,0",
+          "60,00",
+          "Verde"
+        ],
+        [
+          "Informes QA",
+          "50,00",
+          "8,00",
+          "3",
+          "37,5",
+          "18,75",
+          "Rojo"
+        ]
+      ]
+    },
+    {
+      "name": "Tope total del 120 % con bonificación",
+      "status": "OK",
+      "detail": "120,00 % tras sumar 10 puntos al cálculo"
+    },
+    {
+      "name": "Crear meta e indicador con validación positiva",
+      "status": "OK",
+      "detail": "objetivo 25,00"
+    },
+    {
+      "name": "Editar y consultar resultado persistido",
+      "status": "OK",
+      "detail": "ponderación 35,00 %; objetivo 30,00"
+    },
+    {
+      "name": "Asignación individual y reintento",
+      "status": "OK",
+      "detail": "Funcionarios asignados: 0. Ya asignados: 1."
+    },
+    {
+      "name": "Asignación masiva por cargo y delegación",
+      "status": "OK",
+      "detail": "Funcionarios asignados: 1. Ya asignados: 1."
+    },
+    {
+      "name": "Asignación rechaza funcionario de otra delegación",
+      "status": "OK",
+      "detail": "Se conserva el formulario con el error de cargo y delegación."
+    },
+    {
+      "name": "Desactivación conserva acceso al detalle",
+      "status": "OK"
+    },
+    {
+      "name": "Navegación lateral en escritorio y móvil",
+      "status": "OK"
+    },
+    {
+      "name": "Adaptación a 768, 390 y 320 píxeles",
+      "status": "OK",
+      "detail": [
+        {
+          "width": 768,
+          "name": "dashboard",
+          "viewport": 768,
+          "page": 768,
+          "userRight": 756,
+          "overflow": []
+        },
+        {
+          "width": 768,
+          "name": "asignacion",
+          "viewport": 768,
+          "page": 768,
+          "userRight": 756,
+          "overflow": []
+        },
+        {
+          "width": 768,
+          "name": "creacion",
+          "viewport": 768,
+          "page": 768,
+          "userRight": 756,
+          "overflow": []
+        },
+        {
+          "width": 390,
+          "name": "dashboard",
+          "viewport": 390,
+          "page": 390,
+          "userRight": 382,
+          "overflow": []
+        },
+        {
+          "width": 390,
+          "name": "asignacion",
+          "viewport": 390,
+          "page": 390,
+          "userRight": 382,
+          "overflow": []
+        },
+        {
+          "width": 390,
+          "name": "creacion",
+          "viewport": 390,
+          "page": 390,
+          "userRight": 382,
+          "overflow": []
+        },
+        {
+          "width": 320,
+          "name": "dashboard",
+          "viewport": 320,
+          "page": 320,
+          "userRight": 312,
+          "overflow": []
+        },
+        {
+          "width": 320,
+          "name": "asignacion",
+          "viewport": 320,
+          "page": 320,
+          "userRight": 312,
+          "overflow": []
+        },
+        {
+          "width": 320,
+          "name": "creacion",
+          "viewport": 320,
+          "page": 320,
+          "userRight": 312,
+          "overflow": []
+        }
+      ]
+    },
+    {
+      "name": "Cierre y consulta del resultado histórico",
+      "status": "OK",
+      "detail": "El período cerrado conserva el resultado de 78,75 %."
+    },
+    {
+      "name": "Rótulo de prioridad y estabilidad del cierre",
+      "status": "OK",
+      "detail": "El cumplimiento personal permaneció en 78,75 % después de cambiar las evidencias de origen."
+    }
+  ],
+  "errors": []
+}

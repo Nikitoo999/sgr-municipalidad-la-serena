@@ -244,14 +244,26 @@
   // ==== Menú móvil ====
   var mb = document.getElementById('menuBtn');
   if (mb) {
+    var side = document.getElementById('side');
+    function setMenu(open) {
+      document.body.classList.toggle('nav-open', open);
+      mb.setAttribute('aria-expanded', String(open));
+      mb.setAttribute('aria-label', open ? 'Cerrar menú' : 'Abrir menú');
+    }
     mb.addEventListener('click', function () {
-      var open = document.body.classList.toggle('nav-open');
-      mb.setAttribute('aria-expanded', open ? 'true' : 'false');
+      setMenu(!document.body.classList.contains('nav-open'));
     });
-    document.querySelectorAll('.nav a').forEach(function (l) {
-      l.addEventListener('click', function () {
-        document.body.classList.remove('nav-open');
-      });
+    side.addEventListener('click', function (event) {
+      if (event.target.closest('a')) setMenu(false);
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && document.body.classList.contains('nav-open')) {
+        setMenu(false);
+        mb.focus();
+      }
+    });
+    document.addEventListener('click', function (event) {
+      if (!side.contains(event.target) && !mb.contains(event.target)) setMenu(false);
     });
   }
 
