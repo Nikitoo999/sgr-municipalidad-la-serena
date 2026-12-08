@@ -7,9 +7,10 @@ from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 
+from operaciones.metas import metas_del_funcionario
 from operaciones.models import Activity, Attention, EmployeeFeedback, TubeEntry
 from operaciones.periodos import tubos_originados_en
-from sgr_core.models import Period, PositionItemGoal
+from sgr_core.models import Period
 
 CENTESIMOS = Decimal("0.01")
 
@@ -288,14 +289,9 @@ def calcular_cumplimiento(employee, period, hoy=None, *, delegation_id=None, tub
         "felicitaciones": 0, "reclamos": 0,
         "bonus": Decimal("0"),  "descuento": Decimal("0"),
     }
-    if employee.position_id is None:
+    metas = metas_del_funcionario(employee, period, delegation_id=delegation_id)
+    if not metas and employee.position_id is None:
         return resultado
-
-    metas = (
-        PositionItemGoal.objects.filter(
-            position_id=employee.position_id, period=period, deleted_at__isnull=True,
-        ).select_related("item").order_by("item__code")
-    )
     logrado = logrado_por_item(employee, period, delegation_id=delegation_id)
     factor = factor_ajuste(employee, period)
     esperado = avance_esperado(employee, period, hoy)

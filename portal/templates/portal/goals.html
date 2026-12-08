@@ -6,7 +6,9 @@
 {% endblock %}
 {% block content %}
 <nav class="crumbs" aria-label="Ruta">Gestión municipal / {{ module_label }}</nav>
-<div class="titlebar"><h1>{{ module_label }}</h1></div>
+<div class="titlebar"><h1>{{ module_label }}</h1>
+  {% if can_assign_goal %}<a class="btn soft" href="{% url 'goal_assignment' %}">Asignar metas</a>{% endif %}
+</div>
 
 <section class="card toolbar" aria-label="Filtro de trimestre">
 <form method="get" role="search">
@@ -53,6 +55,7 @@
 <p class="meta">
     {{ fila.empleado.position.name }} · {{ fila.empleado.delegation.name }}
     · {{ fila.total_habiles }} días hábiles, {{ fila.libres }} libre{{ fila.libres|pluralize }}
+    {% if fila.asignacion %}· Matriz asignada{% endif %}
 </p>
 {% if fila.items %}
 <div class="tablewrap">

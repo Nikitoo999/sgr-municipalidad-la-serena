@@ -7,10 +7,12 @@ from django.db.models import Prefetch
 from django.views.generic import TemplateView
 
 from operaciones.calculos import dias_habiles, dias_libres, factor_ajuste, meta_ajustada
+from operaciones.metas import con_asignaciones, metas_del_funcionario
 from operaciones.models import Employee, EmployeeDayOff
 from sgr_core.models import PositionItemGoal
 
 from . import access
+from .goal_assignments import can_assign_goals
 from .institutional_goals import scoped_goals
 from .period_context import active_period, available_periods
 from .access import ModulePermissionMixin
@@ -55,10 +57,12 @@ class GoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
                 metas[goal.position_id].append(goal)
 
             total_habiles = len(dias_habiles(periodo.start_date, periodo.end_date))
-            for emp in funcionarios_del_alcance(self.request):
+            for emp in con_asignaciones(funcionarios_del_alcance(self.request), periodo):
                 factor = factor_ajuste(emp, periodo)
                 items, suma = [], Decimal("0")
-                for goal in metas.get(emp.position_id, []):
+                for goal in metas_del_funcionario(
+                    emp, periodo, matrices=metas, delegation_id=emp.delegation_id,
+                ):
                     items.append({
                         "nombre": goal.item.name,
                         "peso": goal.weight,
@@ -73,6 +77,7 @@ class GoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
                     "items": items,
                     "suma": suma,
                     "suma_ok": suma == Decimal("100"),
+                    "asignacion": any(g.delegation_id == emp.delegation_id for g in emp.period_goal_assignments),
                 })
 
         context.update({
@@ -83,6 +88,7 @@ class GoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             "periodo": periodo,
             "filas": filas,
             "can_create_goal": access.get_access(self.request).can("goals", "create"),
+            "can_assign_goal": can_assign_goals(self.request),
             "institutional_goals": scoped_goals(self.request).filter(period=periodo).select_related("delegation").order_by("name") if periodo else [],
             "sin_registros": not any(fila["items"] for fila in filas),
         })

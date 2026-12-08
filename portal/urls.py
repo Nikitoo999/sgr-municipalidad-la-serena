@@ -1,6 +1,7 @@
 from django.urls import include, path
 from django.views.generic import RedirectView
 from .goals_views import GoalsView
+from .goal_assignments import GoalAssignmentView
 from .institutional_goals import InstitutionalGoalView
 from .period_context import SwitchPeriodView
 from .agenda_views import (
@@ -79,6 +80,7 @@ urlpatterns = [
     path('recuperar/reenviar/', PasswordResetResendView.as_view(), name='password_reset_resend'),
     path('recuperar/nueva-clave/', PasswordResetConfirmView.as_view(), name='password_reset_confirm'),
     path('metas-institucionales/', GoalsView.as_view(), name='goals'),
+    path('metas-institucionales/asignar/', GoalAssignmentView.as_view(), name='goal_assignment'),
     path('metas-institucionales/nueva/', InstitutionalGoalView.as_view(action="create", operation="create"), name='institutional_goal_create'),
     path('metas-institucionales/<int:pk>/', InstitutionalGoalView.as_view(), name='institutional_goal_detail'),
     path('metas-institucionales/<int:pk>/editar/', InstitutionalGoalView.as_view(action="edit", operation="edit"), name='institutional_goal_edit'),
