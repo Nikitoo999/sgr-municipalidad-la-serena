@@ -228,7 +228,7 @@ class MetasDashboardTests(TestCase):
         for title, employee in (("Visita propia urgente", self.ana), ("Visita de otra persona", self.bea)):
             TubeEntry.objects.create(
                 title=title, delegation=self.d1, responsible=employee, requester="Vecina",
-                request_date=date(2026, 10, 2), due_date=date(2026, 10, 30),
+                request_date=date(2026, 10, 2), due_date=date(2026, 10, 30), priority=True,
             )
         home = reverse("home")
         self.client.force_login(self.admin)
@@ -247,8 +247,12 @@ class MetasDashboardTests(TestCase):
         staff_page = self.client.get(home, {"periodo": self.period.pk})
         self.assertContains(staff_page, "Visitas contabilizadas")
         self.assertContains(staff_page, "Visita propia urgente")
+        self.assertContains(staff_page, "Registros abiertos con prioridad")
         self.assertNotContains(staff_page, "Visita de otra persona")
         self.assertNotContains(staff_page, "Ver gráficos y ritmo")
+        compliance = self.client.get(reverse("achievements"), {"periodo": self.period.pk})
+        self.assertContains(compliance, "Cumplimiento:")
+        self.assertNotContains(compliance, "Puntaje del equipo")
         next_page = self.client.get(home, {"periodo": self.next_period.pk})
         self.assertNotContains(next_page, "Visitas contabilizadas")
         self.assertEqual(next_page.context["ritmo"]["periodo"], self.next_period)

@@ -6,7 +6,7 @@
 <nav class="crumbs" aria-label="Ruta"><a href="{% url 'goals' %}{% if goal.pk %}?periodo={{ goal.period_id }}{% endif %}">Metas institucionales</a></nav>
 <div class="titlebar"><h1>{{ goal.name|default:"Nueva meta institucional" }}</h1></div>
 {% if form %}
-<form method="post" class="card">
+<form method="post" class="card goal-form">
   {% csrf_token %}
   {{ form.as_p }}
   <fieldset>

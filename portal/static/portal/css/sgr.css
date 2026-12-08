@@ -55,14 +55,18 @@ a{color:var(--muni)}
 /* ==================== Campos ==================== */
 .field{margin-bottom:16px}
 .fl{display:block;font-weight:600;font-size:13.5px;margin-bottom:5px}
-.in{
+.in,.goal-form :where(input:not([type=checkbox],[type=hidden]),select,textarea){
   width:100%;height:40px;padding:0 12px;
   border:1px solid var(--line);border-radius:8px;
   font:inherit;background:#fff;color:var(--ink);
   transition:border-color .15s;
 }
-.in:focus{border-color:var(--muni);outline:none;box-shadow:0 0 0 3px rgba(146,0,0,.12)}
-.in[aria-invalid="true"]{border-color:var(--bad)}
+.in:focus,.goal-form :where(input:not([type=checkbox],[type=hidden]),select,textarea):focus{border-color:var(--muni);outline:none;box-shadow:0 0 0 3px rgba(146,0,0,.12)}
+.in[aria-invalid="true"],.goal-form [aria-invalid="true"]{border-color:var(--bad)}
+.goal-form{max-width:42rem}
+.goal-form p{margin-bottom:12px}
+.goal-form p:not(:has(input[type=checkbox]))>label{display:block;margin-bottom:5px;font-weight:600}
+.goal-form textarea{height:96px;padding-block:8px;resize:vertical}
 .err-slot{min-height:0}
 .err-slot .err{
   color:var(--bad);font-size:12.5px;margin-top:4px;
@@ -352,6 +356,24 @@ body.smodal-open{overflow:hidden}
 /* Campana de avisos y alertas */
 .bell-link{position:relative;display:grid;place-items:center;width:42px;height:42px;border-radius:12px;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.35);flex:none}
 .bell-link:hover,.bell-link:focus-visible{background:rgba(255,255,255,.24)}
+@media(max-width:560px){
+  .top{gap:4px;padding-inline:8px}
+  .menu-btn{flex:0 0 36px}
+  .brand{flex:none}
+  .brand-logo-box{padding:0}
+  .brand-logo{width:clamp(52px,17vw,95px);height:auto}
+  .brand-tx,.deleg-switch .ds-ic,.user-caret{display:none}
+  .who,.user-trigger{gap:4px}
+  .who{min-width:0}
+  .deleg-switch{gap:3px;padding-inline:5px}
+  .deleg-switch .ds-caret,.deleg-switch .ds-lock{width:9px}
+  .deleg-switch:not(.period-switch) .ds-lock svg{width:9px}
+  .period-switch{flex:0 1 auto}
+  .period-switch select{width:min(23vw,max(54px,calc(100vw - 264px)),129px);min-width:0;max-width:100%;padding-inline:6px 16px}
+  .period-switch .ds-caret{right:5px}
+  .bell-link{width:32px;height:36px}
+  .user-trigger .avatar{width:32px;height:32px}
+}
 .bell-count{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#ffd166;color:#3d2a00;font-size:12px;font-weight:700;display:grid;place-items:center;border:2px solid var(--muni)}
 /* Ritmo del período (Inicio) */
 .ritmo-track{position:relative;height:14px;border-radius:999px;background:var(--off-bg);margin:10px 0 6px;overflow:visible}

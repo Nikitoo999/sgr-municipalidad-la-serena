@@ -47,7 +47,7 @@ Con `seed_demo` y el trimestre Oct-Dic 2026, el cliente de Django obtuvo estos r
 | Delegado | 200 | 403 | 13 |
 | Funcionario | 200 | 403 | 1 |
 
-La validación de interfaz se hizo con el cliente de Django y comprobación de sintaxis JavaScript. Queda pendiente una pasada interactiva en navegador y la validación sobre MariaDB.
+La validación de interfaz inicial usó el cliente de Django y comprobación de sintaxis JavaScript. La [validación posterior en Microsoft Edge](validacion-visual-metas-dashboard.md) reúne las capturas y los casos confirmados en el navegador. Queda pendiente la validación sobre MariaDB.
 
 ## Reproducción local
 
