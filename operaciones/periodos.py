@@ -105,6 +105,7 @@ def cerrar_trimestre(period, destino, user):
     Devuelve ``{"tubos": n, "atenciones": m, "avisos": k}``.
     """
     from operaciones.models import Notice, TubeStatusChange
+    from operaciones.resultados_metas import capturar_resultados
 
     locked = Period.objects.select_for_update().get(pk=period.pk)
     if locked.status == "Cerrado":
@@ -112,6 +113,7 @@ def cerrar_trimestre(period, destino, user):
     if destino.pk == locked.pk or destino.start_date <= locked.end_date:
         raise ValueError("El período de destino debe ser posterior al que se cierra.")
 
+    capturar_resultados(locked)
     tubos, atenciones = pendientes(locked)
     motivo = f"Traspaso con prioridad desde {locked.name}"
     por_delegacion = {}

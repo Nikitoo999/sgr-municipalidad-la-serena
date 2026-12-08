@@ -10,6 +10,7 @@ from django.utils import timezone
 from operaciones.metas import metas_del_funcionario
 from operaciones.models import Activity, Attention, EmployeeFeedback, TubeEntry
 from operaciones.periodos import tubos_originados_en
+from operaciones.resultados_metas import cargar_resultado, cierre_de_metas, resultado_cerrado
 from sgr_core.models import Period
 
 CENTESIMOS = Decimal("0.01")
@@ -171,12 +172,12 @@ def _atenciones_que_suman(employee, period, delegation_id):
             validation_status="approved",
             created_at__gte=inicio, created_at__lt=fin,
         )
-        .exclude(neighbor__phone="").exclude(neighbor__full_name="")
         .order_by("created_at", "pk")
-        .values_list("pk", "created_at", "item_id")
+        .values_list("pk", "created_at", "item_id", "neighbor__full_name", "neighbor__phone")
     )
-    for pk, momento, item_id in filas:
-        yield timezone.localtime(momento).date(), item_id, (1, pk)
+    for pk, momento, item_id, nombre, telefono in filas:
+        if (nombre or "").strip() and (telefono or "").strip():
+            yield timezone.localtime(momento).date(), item_id, (1, pk)
 
 
 def logrado_por_item(employee, period, *, delegation_id=None):
@@ -193,7 +194,7 @@ def logrado_por_item(employee, period, *, delegation_id=None):
     return dict(logrado)
 
 
-def registros_contados(employee, period, *, delegation_id=None):
+def registros_contados(employee, period, *, delegation_id=None, hasta=None):
     """(fecha, item_id) de cada registro que suma, ya aplicado el tope diario."""
     registros = sorted(
         chain(
@@ -205,6 +206,8 @@ def registros_contados(employee, period, *, delegation_id=None):
     por_dia = defaultdict(int)
     contados = []
     for dia, item_id, _orden in registros:
+        if hasta is not None and dia > hasta:
+            break
         if por_dia[dia] < MAX_ACTIVIDADES_POR_DIA:
             por_dia[dia] += 1
             contados.append((dia, item_id))
@@ -224,7 +227,7 @@ def avance_esperado(employee, period, hoy):
     """Fracción del trimestre que debería llevar avanzada a la fecha `hoy`."""
     total = dias_efectivos(employee, period)
     if total == 0:
-        return Decimal("1")
+        return Decimal("0")
     return Decimal(dias_efectivos(employee, period, hoy)) / Decimal(total)
 
 
@@ -251,17 +254,19 @@ def puntos_reclamos(cantidad):
     return Decimal(cantidad) * PUNTOS_RECLAMO
 
 
-def razon_tubo(employee, period, *, tubos=None):
+def razon_tubo(employee, period, *, tubos=None, delegation_id=None):
     """Fracción de solicitudes del tubo realizadas (None si no tuvo solicitudes en el trimestre).
 
     Nuevo requerimiento (punto 2): una solicitud realizada sin nombre y teléfono
     del solicitante no tiene puntuación (sigue contando como solicitud).
     """
     if tubos is None:
-        tubos = TubeEntry.alive.filter(source_task__deleted_at__isnull=True).filter(
-            # Del trimestre o traspasadas a él con prioridad al cerrar el anterior.
-            tubos_originados_en(period) | Q(carried_to_period=period)
-        )
+        tubos = TubeEntry.alive.all()
+    tubos = tubos.filter(source_task__deleted_at__isnull=True).filter(
+        tubos_originados_en(period) | Q(carried_to_period=period)
+    )
+    if delegation_id is not None:
+        tubos = tubos.filter(delegation_id=delegation_id)
     filas = list(
         tubos.filter(responsible=employee).exclude(status=TubeEntry.Status.NOT_APPLICABLE)
         .values_list("status", "requester", "contact_phone")
@@ -280,19 +285,34 @@ def razon_tubo(employee, period, *, tubos=None):
 CODIGO_ITEM_TUBO = "MTX06"
 
 
+def meta_ajustada_item(goal, factor):
+    if goal.item.code == CODIGO_ITEM_TUBO:
+        return goal.target_value
+    return meta_ajustada(goal.target_value, factor)
+
+
 def calcular_cumplimiento(employee, period, hoy=None, *, delegation_id=None, tubos=None):
     """Cumplimiento de un funcionario en un trimestre, ítem por ítem."""
-    hoy = hoy or date.today()
+    hoy = hoy or timezone.localdate()
     resultado = {
         "items": [], "puntaje_total": Decimal("0.00"), "suma_pesos": Decimal("0"),
         "porcentaje": Decimal("0.00"), "esperado": Decimal("0"), "semaforo": "verde",
         "felicitaciones": 0, "reclamos": 0,
         "bonus": Decimal("0"),  "descuento": Decimal("0"),
+        "registros": [], "libres": 0, "asignado": False,
     }
-    metas = metas_del_funcionario(employee, period, delegation_id=delegation_id)
-    if not metas and employee.position_id is None:
+    snapshot = cierre_de_metas(period)
+    if snapshot is not None:
+        closed = resultado_cerrado(employee, snapshot)
+        if closed and delegation_id in (None, closed.delegation_id):
+            return cargar_resultado(closed)
         return resultado
-    logrado = logrado_por_item(employee, period, delegation_id=delegation_id)
+
+    metas = metas_del_funcionario(employee, period, delegation_id=delegation_id)
+    if not metas:
+        return resultado
+    registros = registros_contados(employee, period, delegation_id=delegation_id, hasta=hoy)
+    logrado = Counter(item_id for _, item_id in registros)
     factor = factor_ajuste(employee, period)
     esperado = avance_esperado(employee, period, hoy)
 
@@ -301,22 +321,21 @@ def calcular_cumplimiento(employee, period, hoy=None, *, delegation_id=None, tub
     tubo_calculado = False
     for goal in metas:
         es_tubo = goal.item.code == CODIGO_ITEM_TUBO
+        meta = meta_ajustada_item(goal, factor)
         if es_tubo:
             if not tubo_calculado:
-                fraccion_tubo = razon_tubo(employee, period, tubos=tubos)
+                fraccion_tubo = razon_tubo(employee, period, tubos=tubos, delegation_id=delegation_id)
                 tubo_calculado = True
-            meta = goal.target_value                              # es un %, no se ajusta por días libres
             hecho = fraccion_tubo
             razon = Decimal("1") if hecho is None else razon_logro(hecho, meta)
         else:
-            meta = meta_ajustada(goal.target_value, factor)
             hecho = logrado.get(goal.item_id, 0)
             razon = razon_logro(hecho, meta)
         puntaje = puntaje_item(razon, goal.weight)
         total += puntaje
         suma_pesos += goal.weight
         resultado["items"].append({
-            "item": goal.item, "peso": goal.weight, "meta": meta, "logrado": hecho,
+            "item": goal.item, "peso": goal.weight, "meta_base": goal.target_value, "meta": meta, "logrado": hecho,
             "razon": razon, "puntaje": puntaje, "semaforo": semaforo(razon, esperado),
             "es_tubo": es_tubo,
             "logrado_txt": (
@@ -329,7 +348,7 @@ def calcular_cumplimiento(employee, period, hoy=None, *, delegation_id=None, tub
     felicitaciones, reclamos = conteo_comentarios(employee, period)
     bonus = puntos_felicitaciones(felicitaciones)
     descuento = puntos_reclamos(reclamos)
-    total = max(total + bonus - descuento, Decimal("0"))
+    total = min(max(total + bonus - descuento, Decimal("0")), suma_pesos * TOPE_CUMPLIMIENTO)
 
     razon_global = (total / suma_pesos) if suma_pesos else Decimal("0")
     resultado.update({
@@ -342,6 +361,9 @@ def calcular_cumplimiento(employee, period, hoy=None, *, delegation_id=None, tub
         "reclamos": reclamos,
         "bonus": bonus,
         "descuento": descuento,
+        "registros": registros,
+        "libres": len(dias_libres(employee, period)),
+        "asignado": hasattr(metas[0], "employee_id"),
     })
     return resultado
 

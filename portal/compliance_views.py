@@ -22,6 +22,7 @@ from .goals_views import funcionarios_del_alcance
 from .period_context import active_delegation_id, active_period, available_periods, operational_records
 from django.core.exceptions import PermissionDenied
 from django.views import View
+from operaciones.metas import con_asignaciones
 from operaciones.models import EmployeeDayOff, EmployeeFeedback
 from .modules import MODULE_ICONS, MODULE_LABELS
 
@@ -44,7 +45,7 @@ class ComplianceView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             hoy = timezone.localdate()
             delegation_id = active_delegation_id(self.request)
             tubos = operational_records(self.request)["tubes"]
-            for emp in funcionarios_del_alcance(self.request):
+            for emp in con_asignaciones(funcionarios_del_alcance(self.request, periodo), periodo):
                 cumplimiento = calcular_cumplimiento(emp, periodo, hoy, delegation_id=delegation_id, tubos=tubos)
                 for fila in cumplimiento["items"]:
                     logro = min(fila["razon"], TOPE_CUMPLIMIENTO) * 100
@@ -55,7 +56,7 @@ class ComplianceView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
                 ).order_by("-date", "-pk")
                 filas.append({
                     "empleado": emp,
-                    "libres": len(dias_libres(emp, periodo)),
+                    "libres": cumplimiento["libres"] if cumplimiento["items"] else len(dias_libres(emp, periodo)),
                     "cumplimiento": cumplimiento,
                     "esperado_pct": (cumplimiento["esperado"] * 100).quantize(DECIMO),
                     "comentarios": list(comentarios),

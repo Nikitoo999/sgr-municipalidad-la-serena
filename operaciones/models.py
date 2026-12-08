@@ -282,6 +282,28 @@ class EmployeeGoalAssignment(BaseModel):
         ]
 
 
+class GoalPeriodSnapshot(models.Model):
+    period = models.OneToOneField(Period, on_delete=models.PROTECT, related_name="goal_snapshot")
+    closed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "cierre_resultados_metas"
+
+
+class EmployeeGoalResult(models.Model):
+    snapshot = models.ForeignKey(GoalPeriodSnapshot, on_delete=models.CASCADE, related_name="results")
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name="goal_results")
+    delegation = models.ForeignKey(Delegation, on_delete=models.PROTECT)
+    position_name = models.CharField(max_length=60)
+    data = models.JSONField()
+
+    class Meta:
+        db_table = "resultado_meta_funcionario"
+        constraints = [
+            models.UniqueConstraint(fields=["snapshot", "employee"], name="uniq_closed_goal_result"),
+        ]
+
+
 class TaskReassignment(BaseModel):
     task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="reassignments", verbose_name="Tarea Derivada")
     original_employee = models.ForeignKey(Employee, on_delete=models.RESTRICT, related_name="original_reassignments", verbose_name="Funcionario Original")

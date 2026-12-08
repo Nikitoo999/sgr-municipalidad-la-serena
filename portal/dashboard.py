@@ -14,7 +14,7 @@ from decimal import Decimal
 from django.utils import timezone
 
 from operaciones.calculos import (
-    TOPE_CUMPLIMIENTO, calcular_cumplimiento, dias_habiles, registros_contados,
+    TOPE_CUMPLIMIENTO, calcular_cumplimiento, dias_habiles,
     resumen_equipo, semaforo,
 )
 from operaciones.models import TubeEntry
@@ -147,10 +147,10 @@ def serie_ritmo(empleados, periodo, hoy, cumplimientos=None, *, delegation_id=No
             for emp in empleados
         ]
     meta_total, por_dia = CERO, Counter()
-    for emp, c in zip(empleados, cumplimientos):
+    for c in cumplimientos:
         items_meta = {it["item"].pk for it in c["items"] if not it["es_tubo"]}
         meta_total += sum((Decimal(it["meta"]) for it in c["items"] if not it["es_tubo"]), CERO)
-        for dia, item_id in registros_contados(emp, periodo, delegation_id=delegation_id):
+        for dia, item_id in c["registros"]:
             if item_id in items_meta:
                 por_dia[dia] += 1
     if meta_total <= 0:

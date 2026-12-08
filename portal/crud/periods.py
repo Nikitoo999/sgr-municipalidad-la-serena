@@ -89,7 +89,10 @@ class PeriodForm(CrudModelForm):
 def period_delete_guard(period, request=None):
     if period.status == "Cerrado":
         return "Un período cerrado no se elimina (RN-013)."
-    if period.position_goals.filter(deleted_at__isnull=True).exists() or period.goals.exists():
+    if (
+        period.position_goals.filter(deleted_at__isnull=True).exists() or period.goals.exists()
+        or period.employee_goal_assignments.exists() or hasattr(period, "goal_snapshot")
+    ):
         return (
             f"No se puede eliminar «{period.name}» porque tiene metas asociadas. "
             "Elimina primero sus metas o conserva el período."
