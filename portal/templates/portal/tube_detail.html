@@ -4,31 +4,45 @@
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'portal/css/crud.css' %}?v=3">
 <style>
-  .td-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 18px;margin:12px 0}
-  .td-grid div{display:grid;gap:2px}
+  /* Ficha del compromiso: solo presentación (mismos colores del portal). */
+  .td-badges{display:flex;flex-wrap:wrap;gap:6px;margin:0}
+  .td-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px 18px;margin:14px 0 4px}
+  .td-grid div{display:grid;gap:2px;min-width:0}
   .td-grid dt{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
-  .td-grid dd{margin:0;font-weight:600}
-  .td-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:6px}
-  .td-actions form,.td-box{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:8px;align-content:start}
+  .td-grid dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+  .card h2{margin-top:0}
+  .card + .card{margin-top:14px}
+  .td-note{background:var(--info-bg);border-radius:8px;padding:10px 14px;margin:10px 0 0}
+  .td-warn{background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:10px 12px;font-weight:600;margin:0}
+  .td-inline{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .td-sub{font-size:15px;margin:20px 0 8px}
   .td-actions h3,.td-box h3{font-size:14px;margin:0}
-  .td-hist{width:100%;border-collapse:collapse;font-size:14px}
-  .td-hist th,.td-hist td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
-  .td-note{background:var(--info-bg);border-radius:8px;padding:8px 12px;margin-top:8px}
-  .td-warn{background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:8px 12px;font-weight:600}
-  .td-inline{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-  .td-review{display:grid;gap:6px;margin-top:8px}
-  .td-edit{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 14px;margin-top:10px}
-  .td-edit .full{grid-column:1/-1}
-  details.td-more{margin-top:14px}
-  .td-upd{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:10px}
-  .td-upd .td-edit{margin-top:0}
-  .td-reason{display:grid;gap:4px}
-  .td-sub{font-size:15px;margin:16px 0 6px}
-  details.td-more summary{cursor:pointer;font-weight:700}
-  /* Vista previa de evidencias: miniatura, nunca la imagen completa. */
-  .td-ev{display:flex;gap:10px;align-items:flex-start}
-  .td-thumb{flex:0 0 auto;width:72px;height:54px;border:1px solid var(--line);border-radius:8px;overflow:hidden;display:grid;place-items:center;background:var(--off-bg,#f4f4f5);color:var(--muted);font-size:12px;font-weight:700;text-decoration:none}
+  input.in[type=file]{padding:6px;height:auto;cursor:pointer}
+  input.in[type=file]::file-selector-button{border:1px solid var(--line);background:var(--off-bg);color:var(--ink);border-radius:8px;padding:6px 12px;margin-right:10px;font:inherit;font-weight:600;cursor:pointer}
+  input.in[type=file]:hover::file-selector-button{background:var(--muni-tint);color:var(--muni)}
+
+  /* Evidencias: tarjetas en lugar de tabla (nada se sale de la ventana). */
+  .td-evlist{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:10px}
+  .td-evi{display:flex;gap:14px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:12px;background:#fff;min-width:0}
+  .td-evbody{flex:1;min-width:0;display:grid;gap:4px}
+  .td-evhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .td-evn{font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.04em}
+  .td-evdesc{margin:0;font-weight:600}
+  .td-evfile{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .td-evmeta{margin:0;font-size:13px;color:var(--muted)}
+  .td-evnote{margin:2px 0 0;font-size:13px;background:var(--off-bg);border-radius:8px;padding:6px 10px}
+  .td-review{display:grid;gap:8px;margin-top:8px;padding-top:10px;border-top:1px dashed var(--line)}
+  .td-btns{display:flex;flex-wrap:wrap;gap:8px}
+  .td-evdel{margin-left:auto}
+  .td-thumb{flex:0 0 auto;width:88px;height:66px;border:1px solid var(--line);border-radius:8px;overflow:hidden;display:grid;place-items:center;background:var(--off-bg,#f4f4f5);color:var(--muted);font-size:12px;font-weight:700;text-decoration:none}
   .td-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .td-box{border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:8px;align-content:start;background:#fff}
+  .td-evup{margin-top:14px;grid-template-columns:1fr 1fr;column-gap:14px}
+  .td-evup > h3,.td-evup > .td-prev,.td-evup > .td-foot{grid-column:1/-1}
+  .td-evup .td-fld{display:grid;gap:6px;align-content:start;min-width:0}
+  .td-evup .fl{margin:0}
+
+  /* Vista previa del archivo elegido: miniatura, nunca la imagen completa. */
   .td-prev{display:flex;gap:12px;align-items:center;border:1px dashed var(--line);border-radius:10px;padding:10px}
   .td-prev[hidden]{display:none}
   .td-prev .td-pbox{position:relative;flex:0 0 auto;width:160px;height:120px;border:1px solid var(--line);border-radius:8px;overflow:hidden;display:grid;place-items:center;background:var(--off-bg,#f4f4f5);color:var(--muted);font-weight:700}
@@ -38,6 +52,66 @@
   .td-prev .td-pinfo{display:grid;gap:6px;min-width:0}
   .td-prev .td-pname{font-weight:600;overflow-wrap:anywhere}
   .td-perr{color:var(--bad,#b42318);font-weight:600}
+
+  /* Formulario único y cierres. */
+  .td-upd{border:1px solid var(--line);border-radius:10px;padding:16px;display:grid;gap:12px;background:#fff}
+  .td-upd > .help{margin:0}
+  .td-edit{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 14px}
+  .td-edit > div{display:grid;gap:6px;align-content:start;min-width:0}
+  .td-edit .fl{margin:0}
+  .td-edit .help{margin:0}
+  .td-edit .full{grid-column:1/-1}
+  details.td-more{border:1px solid var(--line);border-radius:10px;padding:0 14px;background:var(--bg)}
+  details.td-more[open]{padding-bottom:14px}
+  details.td-more summary{cursor:pointer;font-weight:700;padding:12px 0;list-style-position:inside}
+  details.td-more[open] summary{margin-bottom:4px}
+  .td-reason{display:grid;gap:6px}
+  .td-reason .fl{margin:0}
+  .td-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}
+  .td-foot .meta{margin:0}
+  .td-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .td-actions > form,.td-actions > .td-box{border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px;background:#fff}
+  .td-actions > form > .btn:last-child{margin-top:auto}
+  .td-actions .btn{width:100%;justify-content:center}
+
+  /* Historial: tabla en pantallas anchas, fichas apiladas en el teléfono. */
+  .td-hwrap{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+  .td-hist{width:100%;border-collapse:collapse;font-size:14px;table-layout:auto}
+  .td-hist th{background:var(--off-bg);text-align:left;font-weight:700;padding:10px 12px;white-space:nowrap}
+  .td-hist td{text-align:left;padding:10px 12px;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:break-word}
+  .td-hist .td-hdate{white-space:nowrap;color:var(--muted)}
+  .td-hist .td-hkind{font-weight:600;min-width:120px}
+  .td-hist .td-hwho{min-width:110px}
+  .td-hist .td-hval{min-width:140px;overflow-wrap:anywhere}
+  .td-hist .td-hnote{min-width:200px;overflow-wrap:anywhere}
+
+  /* Comentarios. */
+  .td-cmts{list-style:none;margin:10px 0 14px;padding:0;display:grid;gap:8px}
+  .td-cmt{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg)}
+  .td-cmt p{margin:4px 0 0;overflow-wrap:anywhere}
+  .td-cmtform{display:grid;gap:8px}
+  .td-cmtform .fl{margin:0}
+  .td-reopen{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .td-reopen .in{flex:1;min-width:220px}
+
+  @media (max-width:640px){
+    .card{padding:16px}
+    .td-grid{grid-template-columns:1fr 1fr}
+    .td-evi{flex-direction:column}
+    .td-thumb{width:100%;height:140px}
+    .td-evup{grid-template-columns:1fr}
+    .td-prev{flex-direction:column;align-items:stretch}
+    .td-prev .td-pbox{width:100%}
+    .td-foot .btn,.td-btns .btn,.td-reopen .btn{width:100%;justify-content:center}
+    .td-hwrap{border:0;background:none;border-radius:0}
+    .td-hist thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+    .td-hist,.td-hist tbody,.td-hist tr,.td-hist td{display:block;width:100%}
+    .td-hist tr{border:1px solid var(--line);border-radius:10px;background:#fff;padding:8px 12px;margin-bottom:8px}
+    .td-hist td{border:0;padding:3px 0;display:grid;grid-template-columns:96px 1fr;gap:8px}
+    .td-hist td::before{content:attr(data-label);font-size:12px;color:var(--muted);font-weight:600}
+    .td-hist .td-hdate{white-space:normal}
+    .td-hist .td-hnote,.td-hist .td-hval,.td-hist .td-hkind,.td-hist .td-hwho{min-width:0}
+  }
 </style>
 {% endblock %}
 {% block content %}
@@ -66,7 +140,7 @@
 <form method="post" action="{% url 'tube_close' e.pk %}{% if sgr_embed %}?modal=1{% endif %}">{% csrf_token %}<button class="btn primary">Aprobar y cerrar tarea</button></form>{% endif %}
 </section>{% endif %}
 <section class="card">
-  <p>
+  <p class="td-badges">
     <span class="badge {% if e.status == 'done' %}b-ok{% elif e.status == 'pending' %}b-warn{% elif e.status == 'not_applicable' %}b-off{% else %}b-info{% endif %}">{{ e.get_status_display }}</span>
     {% if e.priority %}<span class="badge b-prio">PRIORITARIO</span>{% endif %}
     {% if e.vencida %}<span class="badge b-bad">Vencida</span>{% elif e.proxima %}<span class="badge b-warn">Próxima a vencer</span>{% endif %}
@@ -99,63 +173,63 @@
 </section>
 
 {% if not e.source_task_id %}
-<section class="card" aria-labelledby="evTitle" style="margin-top:14px">
+<section class="card" aria-labelledby="evTitle">
   <h2 id="evTitle">Evidencias <span class="meta">· {{ evidencias|length }} adjunta{{ evidencias|length|pluralize }}{% if evidencias_pendientes %} · {{ evidencias_pendientes }} por validar{% endif %}</span></h2>
   <p class="meta">Fotos o documentos (PDF o imagen, máx. 5 MB) que respaldan el avance. Las valida un verificador (Delegado o superior) que no las subió ni es el responsable. No se puede cerrar como realizada con evidencias pendientes de validación.</p>
   {% if evidencias %}
-  <div class="tablewrap">
-  <table class="td-hist">
-    <caption class="sr">Evidencias de {{ e.code }}</caption>
-    <thead><tr><th scope="col">N°</th><th scope="col">Evidencia</th><th scope="col">Subida por</th><th scope="col">Validación</th></tr></thead>
-    <tbody>
+  <ul class="td-evlist" aria-label="Evidencias de {{ e.code }}">
     {% for ev in evidencias %}
-    <tr id="evidencia-{{ ev.sequence }}">
-      <td>{{ ev.sequence }}</td>
-      <td><div class="td-ev">
-        <a class="td-thumb" href="{{ ev.file.url }}" target="_blank" rel="noopener" title="Abrir {{ ev.file_name }}">{% if ev.is_image %}<img src="{{ ev.file.url }}" alt="Vista previa de la evidencia {{ ev.sequence }}" loading="lazy">{% else %}PDF{% endif %}</a>
-        <div><a href="{{ ev.file.url }}" target="_blank" rel="noopener">{{ ev.file_name }}</a><br>{{ ev.description }}</div>
-      </div></td>
-      <td>{{ ev.uploaded_by_name }}<br><span class="meta">{{ ev.created_at|date:"d/m/Y H:i" }}</span></td>
-      <td>
-        <span class="badge {% if ev.review_status == 'approved' %}b-ok{% elif ev.review_status == 'pending' %}b-info{% elif ev.review_status == 'correction' %}b-warn{% else %}b-bad{% endif %}">{{ ev.get_review_status_display }}</span>
-        {% if ev.reviewed_by_id %}<br><span class="meta">{{ ev.reviewed_by_name }} · {{ ev.reviewed_at|date:"d/m/Y H:i" }}</span>{% endif %}
-        {% if ev.review_notes %}<br>{{ ev.review_notes }}{% endif %}
+    <li class="td-evi" id="evidencia-{{ ev.sequence }}">
+      <a class="td-thumb" href="{{ ev.file.url }}" target="_blank" rel="noopener" title="Abrir {{ ev.file_name }}">{% if ev.is_image %}<img src="{{ ev.file.url }}" alt="Vista previa de la evidencia {{ ev.sequence }}" loading="lazy">{% else %}PDF{% endif %}</a>
+      <div class="td-evbody">
+        <div class="td-evhead">
+          <span class="td-evn">N° {{ ev.sequence }}</span>
+          <span class="badge {% if ev.review_status == 'approved' %}b-ok{% elif ev.review_status == 'pending' %}b-info{% elif ev.review_status == 'correction' %}b-warn{% else %}b-bad{% endif %}">{{ ev.get_review_status_display }}</span>
+          {% if ev.puede_quitar %}
+          <form class="td-evdel" method="post" action="{% url 'tube_evidence_delete' ev.pk %}">
+            {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
+            <button class="btn ghost btn-sm" type="submit" data-confirm="¿Quitar la evidencia {{ ev.sequence }}?" data-confirm-text="Queda registrado en el historial del compromiso.">Quitar</button>
+          </form>
+          {% endif %}
+        </div>
+        <p class="td-evdesc">{{ ev.description }}</p>
+        <a class="td-evfile" href="{{ ev.file.url }}" target="_blank" rel="noopener" title="{{ ev.file_name }}">{{ ev.file_name }}</a>
+        <p class="td-evmeta">Subida por {{ ev.uploaded_by_name }} · {{ ev.created_at|date:"d/m/Y H:i" }}{% if ev.reviewed_by_id %}<br>Revisada por {{ ev.reviewed_by_name }} · {{ ev.reviewed_at|date:"d/m/Y H:i" }}{% endif %}</p>
+        {% if ev.review_notes %}<p class="td-evnote">{{ ev.review_notes }}</p>{% endif %}
         {% if ev.puede_validar %}
         {# data-no-disable: sgr.js deshabilita el primer botón al enviar y se perdería la decisión elegida. #}
         <form class="td-review" method="post" action="{% url 'tube_evidence_review' ev.pk %}" data-no-disable="1">
           {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
           <label class="sr" for="ev-notes-{{ ev.pk }}">Observación para el responsable</label>
           <input class="in" id="ev-notes-{{ ev.pk }}" name="notes" maxlength="500" placeholder="Observación (obligatoria al rechazar o pedir corrección)">
-          <div class="td-inline">
+          <div class="td-btns">
             <button class="btn primary btn-sm" type="submit" name="decision" value="approved">Aprobar</button>
             <button class="btn soft btn-sm" type="submit" name="decision" value="correction">Pedir corrección</button>
             <button class="btn soft btn-sm" type="submit" name="decision" value="rejected">Rechazar</button>
           </div>
         </form>
         {% elif ev.review_status == 'pending' and es_verificador %}
-        <br><span class="meta">La valida otro verificador (no puedes validar lo que subiste ni un compromiso a tu cargo).</span>
+        <p class="td-evmeta">La valida otro verificador (no puedes validar lo que subiste ni un compromiso a tu cargo).</p>
         {% endif %}
-        {% if ev.puede_quitar %}
-        <form method="post" action="{% url 'tube_evidence_delete' ev.pk %}" style="margin-top:6px">
-          {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
-          <button class="btn ghost btn-sm" type="submit" data-confirm="¿Quitar la evidencia {{ ev.sequence }}?" data-confirm-text="Queda registrado en el historial del compromiso.">Quitar</button>
-        </form>
-        {% endif %}
-      </td>
-    </tr>
+      </div>
+    </li>
     {% endfor %}
-    </tbody>
-  </table>
-  </div>
+  </ul>
   {% else %}
   <p class="meta">Aún no hay evidencias adjuntas.</p>
   {% endif %}
   {% if puede_subir_evidencia %}
-  <form class="td-box" method="post" action="{% url 'tube_evidence_create' e.pk %}" enctype="multipart/form-data" style="margin-top:12px">
+  <form class="td-box td-evup" method="post" action="{% url 'tube_evidence_create' e.pk %}" enctype="multipart/form-data">
     {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
     <h3>Adjuntar evidencia</h3>
-    <label class="fl" for="ev-file">Archivo (PDF o imagen, máx. 5 MB)</label>
-    <input class="in" id="ev-file" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required>
+    <div class="td-fld">
+      <label class="fl" for="ev-file">Archivo (PDF o imagen, máx. 5 MB)</label>
+      <input class="in" id="ev-file" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required>
+    </div>
+    <div class="td-fld">
+      <label class="fl" for="ev-desc">Descripción</label>
+      <input class="in" id="ev-desc" name="description" maxlength="200" minlength="5" required placeholder="Qué muestra (p. ej., poda terminada en el pasaje)">
+    </div>
     <div class="td-prev" id="ev-prev" hidden aria-live="polite">
       <div class="td-pbox" id="ev-prev-box"></div>
       <div class="td-pinfo">
@@ -165,16 +239,14 @@
         <div><button class="btn ghost btn-sm" type="button" id="ev-prev-clear">Quitar archivo</button></div>
       </div>
     </div>
-    <label class="fl" for="ev-desc">Descripción</label>
-    <input class="in" id="ev-desc" name="description" maxlength="200" minlength="5" required placeholder="Qué muestra (p. ej., poda terminada en el pasaje)">
-    <div><button class="btn soft" type="submit">Adjuntar evidencia</button></div>
+    <div class="td-foot"><span class="meta">Queda pendiente hasta que un verificador la revise.</span><button class="btn soft" type="submit">Adjuntar evidencia</button></div>
   </form>
   {% endif %}
 </section>
 {% endif %}
 
 {% if can_edit and abierta %}
-<section class="card" aria-labelledby="accTitle" style="margin-top:14px">
+<section class="card" aria-labelledby="accTitle">
   <h2 id="accTitle">Actualizar compromiso</h2>
   <form class="td-upd" id="td-upd" method="post" action="{% url 'tube_update' e.pk %}">
     {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
@@ -259,8 +331,10 @@
       <label class="fl" for="td-reason">Motivo u observación <span class="req" id="td-reason-req" aria-hidden="true" hidden>*</span></label>
       <input class="in" id="td-reason" name="reason" maxlength="500" placeholder="Opcional; obligatorio al reprogramar o reasignar (se avisa al responsable)">
     </div>
-    <p class="meta" id="td-pend" aria-live="polite">Sin cambios por guardar.</p>
-    <div><button class="btn primary" type="submit">Guardar cambios</button></div>
+    <div class="td-foot">
+      <p class="meta" id="td-pend" aria-live="polite">Sin cambios por guardar.</p>
+      <button class="btn primary" type="submit">Guardar cambios</button>
+    </div>
   </form>
 
   {% if not e.source_task_id %}
@@ -298,32 +372,32 @@
 {% endif %}
 
 {% if puede_reabrir %}
-<section class="card" aria-labelledby="reopenTitle" style="margin-top:14px">
+<section class="card" aria-labelledby="reopenTitle">
   <h2 id="reopenTitle">Reabrir compromiso</h2>
-  <form class="td-inline" method="post" action="{% url 'tube_reopen' e.pk %}">
+  <form class="td-reopen" method="post" action="{% url 'tube_reopen' e.pk %}">
     {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
     <label class="sr" for="td-reopen-notes">Motivo de la reapertura</label>
-    <input class="in" id="td-reopen-notes" name="notes" maxlength="500" minlength="5" required placeholder="Motivo (trabajo incompleto, cierre por error...)" style="flex:1;min-width:240px">
+    <input class="in" id="td-reopen-notes" name="notes" maxlength="500" minlength="5" required placeholder="Motivo (trabajo incompleto, cierre por error...)">
     <button class="btn soft" type="submit" data-confirm="¿Reabrir {{ e.code }}?" data-confirm-text="Vuelve a {% if e.status == 'done' %}«En proceso»{% else %}«Pendiente»{% endif %} y se avisa al responsable.">Reabrir</button>
   </form>
   <p class="help">{% if e.status == 'done' %}Vuelve a «En proceso»: se borra la fecha de realización y para cerrarla otra vez se pide una foto nueva.{% else %}Vuelve a «Pendiente».{% endif %} El historial conserva el cierre anterior.</p>
 </section>
 {% endif %}
 
-<section class="card" aria-labelledby="histTitle" style="margin-top:14px">
+<section class="card" aria-labelledby="histTitle">
   <h2 id="histTitle">Historial de cambios</h2>
   {% if historial %}
-  <div class="tablewrap">
+  <div class="td-hwrap">
   <table class="td-hist">
     <thead><tr><th scope="col">Fecha</th><th scope="col">Cambio</th><th scope="col">Anterior → nuevo</th><th scope="col">Autor</th><th scope="col">Observación</th></tr></thead>
     <tbody>
     {% for h in historial %}
     <tr>
-      <td>{{ h.created_at|date:"d/m/Y H:i" }}</td>
-      <td>{{ h.get_kind_display }}</td>
-      <td>{% if h.from_value %}{{ h.from_value }} → {% endif %}{{ h.to_value|default:"—" }}</td>
-      <td>{% if h.changed_by %}{{ h.changed_by.get_full_name|default:h.changed_by.username }}{% else %}—{% endif %}</td>
-      <td>{{ h.notes|default:"—" }}</td>
+      <td class="td-hdate" data-label="Fecha">{{ h.created_at|date:"d/m/Y H:i" }}</td>
+      <td class="td-hkind" data-label="Cambio">{{ h.get_kind_display }}</td>
+      <td class="td-hval" data-label="Anterior → nuevo">{% if h.from_value %}{{ h.from_value }} → {% endif %}{{ h.to_value|default:"—" }}</td>
+      <td class="td-hwho" data-label="Autor">{% if h.changed_by %}{{ h.changed_by.get_full_name|default:h.changed_by.username }}{% else %}—{% endif %}</td>
+      <td class="td-hnote" data-label="Observación">{{ h.notes|default:"—" }}</td>
     </tr>
     {% endfor %}
     </tbody>
@@ -334,18 +408,22 @@
   {% endif %}
 </section>
 
-<section class="card" aria-labelledby="cmtTitle" style="margin-top:14px">
+<section class="card" aria-labelledby="cmtTitle">
   <h2 id="cmtTitle">Comentarios y coordinación</h2>
-  {% for c in comentarios %}
-  <p><strong>{{ c.author_name }}</strong> <span class="meta">· {{ c.created_at_display }}</span><br>{{ c.text|linebreaksbr }}</p>
-  {% empty %}
+  {% if comentarios %}
+  <ul class="td-cmts">
+    {% for c in comentarios %}
+    <li class="td-cmt"><strong>{{ c.author_name }}</strong> <span class="meta">· {{ c.created_at_display }}</span><p>{{ c.text|linebreaksbr }}</p></li>
+    {% endfor %}
+  </ul>
+  {% else %}
   <p class="meta">Aún no hay comentarios.</p>
-  {% endfor %}
-  <form method="post" action="{% url 'tube_comment' e.pk %}" style="display:grid;gap:8px">
+  {% endif %}
+  <form class="td-cmtform" method="post" action="{% url 'tube_comment' e.pk %}">
     {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
     <label class="fl" for="td-comment">Nuevo comentario</label>
     <textarea class="in" id="td-comment" name="text" rows="2" maxlength="1000" required></textarea>
-    <div><button class="btn soft" type="submit">Comentar</button></div>
+    <div class="td-foot"><span class="meta">Visible para quienes ven este compromiso.</span><button class="btn soft" type="submit">Comentar</button></div>
   </form>
 </section>
 {% endblock %}
@@ -427,7 +505,7 @@
     var motivo = document.getElementById('td-reason');
     var marca = document.getElementById('td-reason-req');
     var pend = document.getElementById('td-pend');
-    var nombre = function (c) {
+    var etiquetaDe = function (c) {
       if (c.hasAttribute('data-org-id')) return 'Organización';
       var l = upd.querySelector('label[for="' + c.id + '"]');
       return l ? l.textContent.replace('*', '').trim() : c.name;
@@ -442,7 +520,7 @@
       motivo.minLength = exige ? 5 : 0;
       marca.hidden = !exige;
       pend.textContent = cambiados.length
-        ? 'Por guardar (' + cambiados.length + '): ' + cambiados.map(nombre).join(', ') + '.'
+        ? 'Por guardar (' + cambiados.length + '): ' + cambiados.map(etiquetaDe).join(', ') + '.'
           + (exige && motivo.value.trim().length < 5 ? ' Falta el motivo de la reprogramación o reasignación.' : '')
         : 'Sin cambios por guardar.';
     };
