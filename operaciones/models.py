@@ -939,6 +939,7 @@ class TubeStatusChange(BaseModel):
         REOPENED = "reopened", "Reapertura"
         EDITED = "edited", "Edición de datos"
         PRIORITY = "priority", "Traspaso con prioridad"
+        UPDATED = "updated", "Actualización (varios cambios)"
 
     entry = models.ForeignKey(
         TubeEntry, on_delete=models.CASCADE, related_name="history", verbose_name="Solicitud",

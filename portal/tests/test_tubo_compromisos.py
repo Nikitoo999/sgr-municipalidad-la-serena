@@ -482,12 +482,16 @@ class HistorialYEdicionTests(TuboCompromisosBase):
         detalle = reverse("tube_detail", args=[self.t1.pk])
         resp = self.client.get(detalle + "?modal=1")
         self.assertContains(resp, f'name="next" value="{detalle}?modal=1"')
-        self.assertContains(resp, f'action="{reverse("tube_edit", args=[self.t1.pk])}"')
-        resp = self.post("tube_edit", self.t1.pk, {**self.datos(territory="Centro"), "next": detalle + "?modal=1"})
+        self.assertContains(resp, f'action="{reverse("tube_update", args=[self.t1.pk])}"')
+        resp = self.post("tube_update", self.t1.pk, {
+            **self.datos(territory="Centro"), "status": self.t1.status,
+            "due_date": self.t1.due_date.isoformat(), "responsible": self.ana.pk,
+            "next": detalle + "?modal=1",
+        })
         self.assertRedirects(resp, detalle + "?modal=1", fetch_redirect_response=False)
         resp = self.client.get(detalle + "?modal=1")
         self.assertEqual(resp["X-Frame-Options"], "SAMEORIGIN")
-        self.assertContains(resp, "datos actualizados")
+        self.assertContains(resp, "1 cambio guardado (territorio)")
 
     def test_editar_sin_cambios_no_registra(self):
         self.login("dele")
@@ -508,13 +512,17 @@ class HistorialYEdicionTests(TuboCompromisosBase):
     def test_ficha_muestra_acciones_segun_el_rol(self):
         self.login("dele")
         resp = self.client.get(reverse("tube_detail", args=[self.t2.pk]))
-        for texto in ("Adjuntar evidencia", "Asignar responsable", "Cerrar como «No aplica»",
-                      "Editar datos del compromiso", "Historial de cambios"):
+        for texto in ("Adjuntar evidencia", "Actualizar compromiso", "Guardar cambios",
+                      "Cerrar como «No aplica»", "Datos del compromiso (título", "Historial de cambios"):
             self.assertContains(resp, texto)
+        self.assertContains(resp, 'action="/cumplimiento/tubos/%d/actualizar/"' % self.t2.pk, count=1)
+        for vieja in ("tube_reschedule", "tube_reassign", "tube_edit"):
+            self.assertNotContains(resp, reverse(vieja, args=[self.t2.pk]))
         self.login("ana")
         resp = self.client.get(reverse("tube_detail", args=[self.t1.pk]))
         self.assertContains(resp, "Adjuntar evidencia")
-        self.assertNotContains(resp, "Editar datos del compromiso")
+        self.assertNotContains(resp, reverse("tube_update", args=[self.t1.pk]))
+        self.assertNotContains(resp, "Datos del compromiso (título")
         self.assertNotContains(resp, "Cerrar como «No aplica»")
 
     def test_historial_completo_de_un_compromiso(self):
@@ -539,6 +547,123 @@ class HistorialYEdicionTests(TuboCompromisosBase):
         for etiqueta in ("Asignación", "Cambio de estado", "Reprogramación", "Evidencia",
                          "Validación de evidencia", "Cierre con foto y código", "Reapertura"):
             self.assertContains(resp, etiqueta)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class ActualizacionConjuntaTests(TuboCompromisosBase):
+    """Formulario único: estado, fecha, responsable y datos con un solo botón."""
+
+    def form(self, entrada, **extra):
+        datos = {
+            "status": entrada.status,
+            "due_date": entrada.due_date.isoformat() if entrada.due_date else "",
+            "responsible": entrada.responsible_id or "",
+            "reason": "",
+            "title": entrada.title, "channel": entrada.channel, "origin": entrada.origin,
+            "requester": entrada.requester, "contact_phone": entrada.contact_phone,
+            "territory": entrada.territory, "support_area": entrada.support_area,
+            "letter_number": entrada.letter_number, "organization": entrada.organization_id or "",
+            "notes": entrada.notes,
+        }
+        datos.update(extra)
+        return datos
+
+    def mensajes(self, resp):
+        return [str(m) for m in resp.context["messages"]]
+
+    def test_varios_cambios_quedan_en_un_solo_registro(self):
+        self.login("dele")
+        nueva = self.hoy + timedelta(days=6)
+        resp = self.post("tube_update", self.t1.pk, self.form(
+            self.t1, status="in_progress", due_date=nueva.isoformat(), responsible=self.luis.pk,
+            territory="Las Compañías", reason="Ana con licencia",
+        ), follow=True)
+        self.t1.refresh_from_db()
+        self.assertEqual(
+            (self.t1.status, self.t1.due_date, self.t1.responsible_id, self.t1.territory),
+            ("in_progress", nueva, self.luis.pk, "Las Compañías"),
+        )
+        cambio = self.t1.history.get()
+        self.assertEqual(cambio.kind, TubeStatusChange.Kind.UPDATED)
+        self.assertEqual(cambio.to_value, "Estado, Fecha de compromiso, Responsable, Territorio")
+        for texto in ("«Ana Pérez» → «Luis Rojas»", f"→ «{nueva:%d-%m-%Y}»", "Motivo: Ana con licencia"):
+            self.assertIn(texto, cambio.notes)
+        self.assertIn("4 cambios guardados", self.mensajes(resp)[0])
+        self.assertTrue(Notice.objects.filter(recipient=self.luis.user, title__contains="Te asignaron").exists())
+        self.assertTrue(Notice.objects.filter(recipient=self.ana.user, title__contains="Luis Rojas").exists())
+        detalle = self.client.get(reverse("tube_detail", args=[self.t1.pk]))
+        self.assertContains(detalle, "Actualización (varios cambios)")
+        self.assertContains(detalle, "reprogramada 1 vez")
+
+    def test_un_solo_cambio_usa_su_propio_tipo(self):
+        self.login("dele")
+        self.post("tube_update", self.t1.pk, self.form(self.t1, status="pending"))
+        cambio = self.t1.history.get()
+        self.assertEqual((cambio.kind, cambio.to_value), (TubeStatusChange.Kind.STATUS, "Pendiente"))
+
+    def test_si_algo_falla_no_se_guarda_nada(self):
+        self.login("dele")
+        resp = self.post("tube_update", self.t1.pk, self.form(
+            self.t1, status="in_progress", due_date=(self.hoy + timedelta(days=9)).isoformat(),
+        ), follow=True)
+        self.t1.refresh_from_db()
+        self.assertEqual(self.t1.status, "received")
+        self.assertEqual(self.t1.due_date, self.hoy + timedelta(days=2))
+        self.assertFalse(self.t1.history.exists())
+        self.assertIn("No se guardó ningún cambio", self.mensajes(resp)[0])
+        self.assertIn("motivo de la reprogramación", self.mensajes(resp)[0])
+
+    def test_sin_cambios_no_registra(self):
+        self.login("dele")
+        resp = self.post("tube_update", self.t1.pk, self.form(self.t1), follow=True)
+        self.assertFalse(self.t1.history.exists())
+        self.assertIn("no hubo cambios", self.mensajes(resp)[0])
+
+    def test_primera_asignacion_y_fecha_sin_motivo_de_reasignacion(self):
+        self.login("dele")
+        nueva = self.hoy + timedelta(days=3)
+        self.post("tube_update", self.t2.pk, self.form(
+            self.t2, responsible=self.ana.pk, due_date=nueva.isoformat(), reason="Plazo acordado",
+        ))
+        self.t2.refresh_from_db()
+        self.assertEqual((self.t2.responsible_id, self.t2.due_date), (self.ana.pk, nueva))
+        self.assertEqual(self.t2.history.get().to_value, "Fecha de compromiso, Responsable")
+
+    def test_no_se_quita_la_fecha_ni_se_cierra_desde_aqui(self):
+        self.login("dele")
+        self.post("tube_update", self.t1.pk, self.form(self.t1, due_date=""))
+        self.post("tube_update", self.t1.pk, self.form(self.t1, status="not_applicable", reason="Duplicada"))
+        self.post("tube_update", self.t1.pk, self.form(self.t1, status="done"))
+        self.t1.refresh_from_db()
+        self.assertEqual((self.t1.status, self.t1.due_date), ("received", self.hoy + timedelta(days=2)))
+        self.assertFalse(self.t1.history.exists())
+
+    def test_compromiso_cerrado_no_se_actualiza(self):
+        self.cerrar_no_aplica(self.t1)
+        self.login("dele")
+        self.post("tube_update", self.t1.pk, self.form(self.t1, status="pending", title="Otro"))
+        self.t1.refresh_from_db()
+        self.assertEqual((self.t1.status, self.t1.title), ("not_applicable", "Poda en plaza"))
+
+    def test_valor_antiguo_no_se_cambia_si_nadie_lo_toca(self):
+        TubeEntry.objects.filter(pk=self.t1.pk).update(channel="office")
+        self.t1.refresh_from_db()
+        self.login("dele")
+        resp = self.client.get(reverse("tube_detail", args=[self.t1.pk]))
+        self.assertContains(resp, "Sin canal válido (office)")
+        self.post("tube_update", self.t1.pk, self.form(self.t1, status="pending", contact_phone="+56933333333"))
+        self.t1.refresh_from_db()
+        self.assertEqual((self.t1.channel, self.t1.status, self.t1.contact_phone),
+                         ("office", "pending", "+56933333333"))
+        self.assertEqual(self.t1.history.get().to_value, "Estado, Teléfono de contacto")
+        self.post("tube_update", self.t1.pk, self.form(self.t1, channel="letters"))
+        self.t1.refresh_from_db()
+        self.assertEqual(self.t1.channel, "letters")
+
+    def test_funcionario_no_puede_actualizar(self):
+        self.login("ana")
+        resp = self.post("tube_update", self.t1.pk, self.form(self.t1, status="pending"))
+        self.assertEqual(resp.status_code, 403)
 
 
 class ReglasDelTuboTests(SimpleTestCase):

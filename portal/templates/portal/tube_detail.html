@@ -20,6 +20,10 @@
   .td-edit{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 14px;margin-top:10px}
   .td-edit .full{grid-column:1/-1}
   details.td-more{margin-top:14px}
+  .td-upd{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:10px}
+  .td-upd .td-edit{margin-top:0}
+  .td-reason{display:grid;gap:4px}
+  .td-sub{font-size:15px;margin:16px 0 6px}
   details.td-more summary{cursor:pointer;font-weight:700}
   /* Vista previa de evidencias: miniatura, nunca la imagen completa. */
   .td-ev{display:flex;gap:10px;align-items:flex-start}
@@ -171,46 +175,97 @@
 
 {% if can_edit and abierta %}
 <section class="card" aria-labelledby="accTitle" style="margin-top:14px">
-  <h2 id="accTitle">Acciones</h2>
+  <h2 id="accTitle">Actualizar compromiso</h2>
+  <form class="td-upd" id="td-upd" method="post" action="{% url 'tube_update' e.pk %}">
+    {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
+    <p class="help">Cambia una o varias cosas y guarda una sola vez: todo queda como un solo registro en el historial.</p>
+    <div class="td-edit">
+      <div>
+        <label class="fl" for="td-status">Estado</label>
+        <select class="in" id="td-status" name="status" data-inicial="{{ e.status }}">
+          {% for valor, etiqueta in estados_abiertos %}<option value="{{ valor }}"{% if e.status == valor %} selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="fl" for="td-due">Fecha de compromiso</label>
+        <input class="in" id="td-due" type="date" name="due_date" value="{{ e.due_date|date:'Y-m-d' }}" data-inicial="{{ e.due_date|date:'Y-m-d' }}"{% if not e.vencida %} min="{{ hoy }}"{% endif %} aria-describedby="td-due-help">
+        <p class="help" id="td-due-help">Reprogramar compromiso: elige la nueva fecha y escribe el motivo.</p>
+      </div>
+      <div>
+        <label class="fl" for="td-resp">Responsable</label>
+        <select class="in" id="td-resp" name="responsible" data-inicial="{{ e.responsible_id|default_if_none:'' }}" data-tenia="{% if e.responsible %}1{% endif %}">
+          {% if not e.responsible %}<option value="" selected>Sin asignar</option>{% endif %}
+          {% for r in responsables %}<option value="{{ r.pk }}"{% if r.pk == e.responsible_id %} selected{% endif %}>{{ r.full_name }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    {% if puede_editar_datos %}
+    <details class="td-more" id="editar">
+      <summary>Datos del compromiso (título, canal, solicitante, teléfono...)</summary>
+        <div class="td-edit">
+          <div class="full">
+            <label class="fl" for="ed-title">Actividad / solicitud / problema <span class="req" aria-hidden="true">*</span></label>
+            <input class="in" id="ed-title" name="title" maxlength="255" required value="{{ e.title }}">
+          </div>
+          <div>
+            <label class="fl" for="ed-channel">Canal</label>
+            <select class="in" id="ed-channel" name="channel">
+              {% if not canal_valido %}<option value="{{ e.channel }}" selected>Sin canal válido ({{ e.channel|default:"vacío" }}): elige uno</option>{% endif %}
+              {% for valor, etiqueta in canales %}<option value="{{ valor }}"{% if e.channel == valor %} selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="fl" for="ed-origin">Interno o externo</label>
+            <select class="in" id="ed-origin" name="origin">
+              {% if not origen_valido %}<option value="{{ e.origin }}" selected>Sin dato válido ({{ e.origin|default:"vacío" }}): elige uno</option>{% endif %}
+              {% for valor, etiqueta in origenes %}<option value="{{ valor }}"{% if e.origin == valor %} selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="fl" for="ed-requester">Solicitante <span class="req" aria-hidden="true">*</span></label>
+            <input class="in" id="ed-requester" name="requester" maxlength="150" required value="{{ e.requester }}">
+          </div>
+          <div>
+            <label class="fl" for="ed-phone">Teléfono de contacto</label>
+            <input class="in" id="ed-phone" name="contact_phone" maxlength="20" inputmode="tel" value="{{ e.contact_phone }}">
+          </div>
+          <div>
+            <label class="fl" for="ed-territory">Territorio</label>
+            <input class="in" id="ed-territory" name="territory" maxlength="60" value="{{ e.territory }}">
+          </div>
+          <div>
+            <label class="fl" for="ed-support">Área o persona de apoyo</label>
+            <input class="in" id="ed-support" name="support_area" maxlength="100" value="{{ e.support_area }}">
+          </div>
+          <div>
+            <label class="fl" for="ed-letter">N° de carta</label>
+            <input class="in" id="ed-letter" name="letter_number" maxlength="20" value="{{ e.letter_number }}">
+          </div>
+          <div class="full" data-org-picker>
+            <label class="fl" for="ed-org">Organización solicitante (opcional)</label>
+            <input class="in" id="ed-org" type="text" autocomplete="off" placeholder="Buscar junta de vecinos u organización..." data-org-search value="{% if e.organization %}{{ e.organization.name }}{% endif %}">
+            <input type="hidden" name="organization" data-org-id value="{{ e.organization_id|default_if_none:'' }}">
+            <div class="nb-results" data-org-results hidden></div>
+            <p class="help">Para quitarla, borra el texto del buscador.</p>
+          </div>
+          <div class="full">
+            <label class="fl" for="ed-notes">Avance y observaciones</label>
+            <textarea class="in" id="ed-notes" name="notes" rows="2">{{ e.notes }}</textarea>
+          </div>
+        </div>
+    </details>
+    {% endif %}
+    <div class="td-reason">
+      <label class="fl" for="td-reason">Motivo u observación <span class="req" id="td-reason-req" aria-hidden="true" hidden>*</span></label>
+      <input class="in" id="td-reason" name="reason" maxlength="500" placeholder="Opcional; obligatorio al reprogramar o reasignar (se avisa al responsable)">
+    </div>
+    <p class="meta" id="td-pend" aria-live="polite">Sin cambios por guardar.</p>
+    <div><button class="btn primary" type="submit">Guardar cambios</button></div>
+  </form>
+
+  {% if not e.source_task_id %}
+  <h3 class="td-sub">Cerrar el compromiso</h3>
   <div class="td-actions">
-    <form method="post" action="{% url 'tube_status' e.pk %}">
-      {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
-      <h3>Cambiar estado</h3>
-      <label class="sr" for="td-status">Nuevo estado</label>
-      <select class="in" id="td-status" name="status">
-        {% for valor, etiqueta in estados_abiertos %}<option value="{{ valor }}"{% if e.status == valor %} selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
-      </select>
-      <label class="sr" for="td-status-notes">Observación</label>
-      <input class="in" id="td-status-notes" name="notes" maxlength="500" placeholder="Observación (opcional)">
-      <button class="btn soft" type="submit">Guardar estado</button>
-    </form>
-    <form method="post" action="{% url 'tube_reschedule' e.pk %}">
-      {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
-      <h3>Reprogramar compromiso</h3>
-      <label class="sr" for="td-due">Nueva fecha</label>
-      <input class="in" id="td-due" type="date" name="due_date" min="{{ hoy }}" required>
-      <label class="sr" for="td-due-notes">Motivo</label>
-      <input class="in" id="td-due-notes" name="notes" maxlength="500" required placeholder="Motivo (avisa al usuario)">
-      <button class="btn soft" type="submit">Reprogramar</button>
-    </form>
-    <form method="post" action="{% url 'tube_reassign' e.pk %}">
-      {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
-      <h3>{% if e.responsible %}Reasignar responsable{% else %}Asignar responsable{% endif %}</h3>
-      <label class="sr" for="td-resp">Nuevo responsable</label>
-      <select class="in" id="td-resp" name="responsible" required>
-        <option value="">Elige un funcionario</option>
-        {% for r in responsables %}<option value="{{ r.pk }}"{% if r.pk == e.responsible_id %} disabled{% endif %}>{{ r.full_name }}</option>{% endfor %}
-      </select>
-      <label class="sr" for="td-resp-notes">Motivo</label>
-      {% if e.responsible %}
-      <input class="in" id="td-resp-notes" name="notes" maxlength="500" required placeholder="Motivo (vacaciones, licencia, carga...)">
-      <button class="btn soft" type="submit">Reasignar</button>
-      {% else %}
-      <input class="in" id="td-resp-notes" name="notes" maxlength="500" placeholder="Observación (opcional)">
-      <button class="btn soft" type="submit">Asignar</button>
-      {% endif %}
-    </form>
-    {% if not e.source_task_id %}
     {% if evidencias_pendientes %}
     <div class="td-box">
       <h3>Cerrar como realizada</h3>
@@ -237,67 +292,7 @@
       <input class="in" id="td-na-notes" name="notes" maxlength="500" minlength="5" required placeholder="Motivo (no corresponde a la delegación, duplicada...)">
       <button class="btn ghost" type="submit" data-confirm="¿Cerrar {{ e.code }} como «No aplica»?" data-confirm-text="Deja de contar en el % realizado. Se puede reabrir con motivo.">Cerrar como «No aplica»</button>
     </form>
-    {% endif %}
   </div>
-
-  {% if puede_editar_datos %}
-  <details class="td-more" id="editar">
-    <summary>Editar datos del compromiso</summary>
-    <form method="post" action="{% url 'tube_edit' e.pk %}">
-      {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
-      <p class="help">Cada campo modificado queda en el historial con su valor anterior. El responsable, la fecha de compromiso y el estado se cambian con sus propias acciones.</p>
-      <div class="td-edit">
-        <div class="full">
-          <label class="fl" for="ed-title">Actividad / solicitud / problema <span class="req" aria-hidden="true">*</span></label>
-          <input class="in" id="ed-title" name="title" maxlength="255" required value="{{ e.title }}">
-        </div>
-        <div>
-          <label class="fl" for="ed-channel">Canal</label>
-          <select class="in" id="ed-channel" name="channel">
-            {% for valor, etiqueta in canales %}<option value="{{ valor }}"{% if e.channel == valor %} selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
-          </select>
-        </div>
-        <div>
-          <label class="fl" for="ed-origin">Interno o externo</label>
-          <select class="in" id="ed-origin" name="origin">
-            {% for valor, etiqueta in origenes %}<option value="{{ valor }}"{% if e.origin == valor %} selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
-          </select>
-        </div>
-        <div>
-          <label class="fl" for="ed-requester">Solicitante <span class="req" aria-hidden="true">*</span></label>
-          <input class="in" id="ed-requester" name="requester" maxlength="150" required value="{{ e.requester }}">
-        </div>
-        <div>
-          <label class="fl" for="ed-phone">Teléfono de contacto</label>
-          <input class="in" id="ed-phone" name="contact_phone" maxlength="20" inputmode="tel" value="{{ e.contact_phone }}">
-        </div>
-        <div>
-          <label class="fl" for="ed-territory">Territorio</label>
-          <input class="in" id="ed-territory" name="territory" maxlength="60" value="{{ e.territory }}">
-        </div>
-        <div>
-          <label class="fl" for="ed-support">Área o persona de apoyo</label>
-          <input class="in" id="ed-support" name="support_area" maxlength="100" value="{{ e.support_area }}">
-        </div>
-        <div>
-          <label class="fl" for="ed-letter">N° de carta</label>
-          <input class="in" id="ed-letter" name="letter_number" maxlength="20" value="{{ e.letter_number }}">
-        </div>
-        <div class="full" data-org-picker>
-          <label class="fl" for="ed-org">Organización solicitante (opcional)</label>
-          <input class="in" id="ed-org" type="text" autocomplete="off" placeholder="Buscar junta de vecinos u organización..." data-org-search value="{% if e.organization %}{{ e.organization.name }}{% endif %}">
-          <input type="hidden" name="organization" data-org-id value="{{ e.organization_id|default_if_none:'' }}">
-          <div class="nb-results" data-org-results hidden></div>
-          <p class="help">Para quitarla, borra el texto del buscador.</p>
-        </div>
-        <div class="full">
-          <label class="fl" for="ed-notes">Avance y observaciones</label>
-          <textarea class="in" id="ed-notes" name="notes" rows="2">{{ e.notes }}</textarea>
-        </div>
-      </div>
-      <div style="margin-top:10px"><button class="btn primary" type="submit">Guardar cambios</button></div>
-    </form>
-  </details>
   {% endif %}
 </section>
 {% endif %}
@@ -419,6 +414,41 @@
       error.hidden = true;
       input.focus();
     });
+  }
+
+  // Formulario conjunto: muestra qué se va a guardar y exige el motivo
+  // solo al reprogramar o reasignar.
+  var upd = document.getElementById('td-upd');
+  if (upd) {
+    var campos = Array.prototype.slice.call(upd.querySelectorAll('input[name], select[name], textarea[name]'))
+      .filter(function (c) { return c.type !== 'hidden' || c.hasAttribute('data-org-id'); })
+      .filter(function (c) { return c.name !== 'reason' && c.name !== 'csrfmiddlewaretoken' && c.name !== 'next'; });
+    campos.forEach(function (c) { if (!c.hasAttribute('data-inicial')) c.dataset.inicial = c.value; });
+    var motivo = document.getElementById('td-reason');
+    var marca = document.getElementById('td-reason-req');
+    var pend = document.getElementById('td-pend');
+    var nombre = function (c) {
+      if (c.hasAttribute('data-org-id')) return 'Organización';
+      var l = upd.querySelector('label[for="' + c.id + '"]');
+      return l ? l.textContent.replace('*', '').trim() : c.name;
+    };
+    var revisar = function () {
+      var cambiados = campos.filter(function (c) { return c.value !== c.dataset.inicial; });
+      var fecha = document.getElementById('td-due');
+      var resp = document.getElementById('td-resp');
+      var exige = (fecha && fecha.value !== fecha.dataset.inicial)
+        || (resp && resp.value !== resp.dataset.inicial && resp.dataset.tenia === '1');
+      motivo.required = !!exige;
+      motivo.minLength = exige ? 5 : 0;
+      marca.hidden = !exige;
+      pend.textContent = cambiados.length
+        ? 'Por guardar (' + cambiados.length + '): ' + cambiados.map(nombre).join(', ') + '.'
+          + (exige && motivo.value.trim().length < 5 ? ' Falta el motivo de la reprogramación o reasignación.' : '')
+        : 'Sin cambios por guardar.';
+    };
+    upd.addEventListener('input', revisar);
+    upd.addEventListener('change', revisar);
+    revisar();
   }
 
   // Confirmación antes de quitar una evidencia, cerrar como «No aplica» o reabrir.

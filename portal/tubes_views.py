@@ -449,8 +449,9 @@ class TubeEditForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["organization"].queryset = CommunityOrganization.alive.all()
-        self.fields["organization"].required = False
+        if "organization" in self.fields:
+            self.fields["organization"].queryset = CommunityOrganization.alive.all()
+            self.fields["organization"].required = False
 
     def clean(self):
         cleaned = super().clean()
@@ -468,6 +469,19 @@ def _valor_legible(entrada, campo):
     if campo in ("channel", "origin"):
         return getattr(entrada, f"get_{campo}_display")()
     return " ".join(str(getattr(entrada, campo) or "").split())
+
+
+def _campos_modificados(entrada, datos):
+    """Campos editables cuyo valor enviado difiere del guardado."""
+    modificados = []
+    for campo in CAMPOS_EDITABLES:
+        if campo not in datos:
+            continue
+        actual = getattr(entrada, TubeEntry._meta.get_field(campo).attname)
+        actual = "" if actual is None else str(actual)
+        if " ".join(datos.get(campo, "").split()) != " ".join(actual.split()):
+            modificados.append(campo)
+    return modificados
 
 
 def _recortar(texto, largo=120):
@@ -669,7 +683,12 @@ class TubeDetailView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, 
             "puede_editar_datos": puede_editar_datos,
             "canales": TubeEntry.Channel.choices,
             "origenes": TubeEntry.Origin.choices,
-            "reprogramaciones": entrada.history.filter(kind=TubeStatusChange.Kind.RESCHEDULE).count(),
+            "canal_valido": entrada.channel in TubeEntry.Channel.values,
+            "origen_valido": entrada.origin in TubeEntry.Origin.values,
+            "reprogramaciones": entrada.history.filter(
+                Q(kind=TubeStatusChange.Kind.RESCHEDULE)
+                | Q(kind=TubeStatusChange.Kind.UPDATED, to_value__contains=ETIQUETA_COMPROMISO)
+            ).count(),
             # En la ventana emergente, cada acción vuelve a la misma ficha
             # (sigue abierta) para poder hacer varias seguidas.
             "volver": self.request.path + ("?modal=1" if is_modal(self.request) else ""),
@@ -973,6 +992,165 @@ class TubeEditView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, Vi
         audit(request, "edit", module="achievements", object_repr=f"Tubo {entrada.code}",
               detail=f"Datos editados: {detalle}"[:1000])
         messages.success(request, f"{entrada.code}: datos actualizados.")
+        return _volver(request)
+
+
+#: Nombres de cada parte del formulario conjunto (aparecen en el historial).
+ETIQUETA_ESTADO = "Estado"
+ETIQUETA_COMPROMISO = "Fecha de compromiso"
+ETIQUETA_RESPONSABLE = "Responsable"
+
+
+class TubeUpdateView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, View):
+    """Guarda de una vez estado, fecha de compromiso, responsable y datos.
+
+    Se puede cambiar una sola cosa o varias: todo se valida junto (si algo
+    falla no se guarda nada) y queda como un solo registro en el historial,
+    con cada valor anterior y el nuevo. El motivo es obligatorio al
+    reprogramar o reasignar, igual que en las acciones por separado.
+    """
+
+    module = "achievements"
+    action = "edit"
+
+    @transaction.atomic
+    def post(self, request, entry_id):
+        entrada = locked_tube(tubos_del_alcance(request), entry_id)
+        if not tube_rules.is_open(entrada):
+            messages.error(request, f"{entrada.code} está cerrada: reábrela para modificarla.")
+            return _volver(request)
+        motivo = tube_rules.clean_text(request.POST.get("reason"))
+        errores = []
+        # (tipo de historial, etiqueta, valor anterior, valor nuevo)
+        cambios = []
+
+        # Estado (solo entre estados abiertos; los cierres tienen su botón).
+        nuevo_estado = request.POST.get("status") or entrada.status
+        if nuevo_estado != entrada.status:
+            if nuevo_estado not in ABIERTOS:
+                errores.append("Estado no válido: «Realizado» y «No aplica» se cierran con sus propios botones.")
+            else:
+                error = tube_rules.status_change_error(entrada, nuevo_estado, motivo)
+                if error:
+                    errores.append(error)
+                else:
+                    cambios.append((TubeStatusChange.Kind.STATUS, ETIQUETA_ESTADO,
+                                    entrada.get_status_display(), dict(TubeEntry.Status.choices)[nuevo_estado]))
+
+        # Fecha de compromiso.
+        nueva_fecha = entrada.due_date
+        texto_fecha = (request.POST.get("due_date") or "").strip()
+        if texto_fecha:
+            try:
+                nueva_fecha = forms.DateField().clean(texto_fecha)
+            except forms.ValidationError:
+                errores.append("La fecha de compromiso no es válida.")
+                nueva_fecha = entrada.due_date
+        elif entrada.due_date and "due_date" in request.POST:
+            errores.append("La fecha de compromiso no se puede quitar: elige una nueva.")
+        if nueva_fecha != entrada.due_date:
+            error = tube_rules.reschedule_error(entrada, nueva_fecha, motivo)
+            if error:
+                errores.append(error)
+            else:
+                anterior = entrada.due_date.strftime("%d-%m-%Y") if entrada.due_date else "Sin fecha"
+                cambios.append((TubeStatusChange.Kind.RESCHEDULE, ETIQUETA_COMPROMISO,
+                                anterior, nueva_fecha.strftime("%d-%m-%Y")))
+
+        # Responsable (no se puede dejar sin asignar).
+        anterior_resp = entrada.responsible
+        nuevo_resp = anterior_resp
+        pk = request.POST.get("responsible", "")
+        if pk and pk != str(entrada.responsible_id or ""):
+            nuevo_resp = None
+            if pk.isdigit():
+                nuevo_resp = Employee.objects.filter(
+                    pk=int(pk), deleted_at__isnull=True, user__is_active=True,
+                    delegation_id=entrada.delegation_id,
+                ).select_related("user").first()
+            error = tube_rules.assignment_error(entrada, nuevo_resp, motivo)
+            if error:
+                errores.append(error)
+                nuevo_resp = anterior_resp
+            else:
+                kind = TubeStatusChange.Kind.REASSIGN if anterior_resp else TubeStatusChange.Kind.ASSIGN
+                cambios.append((kind, ETIQUETA_RESPONSABLE, _nombre(anterior_resp), nuevo_resp.full_name))
+
+        # Datos del compromiso (solo si se enviaron y se pueden editar).
+        # Solo se validan los campos que cambiaron: un valor antiguo que ya no
+        # está entre las opciones (p. ej., un canal de datos de prueba) no se
+        # toca si nadie lo modificó.
+        modificados = []
+        if "title" in request.POST and not tube_rules.edit_error(entrada):
+            modificados = _campos_modificados(entrada, request.POST)
+        if modificados:
+            antes = {campo: _valor_legible(entrada, campo) for campo in CAMPOS_EDITABLES}
+            clase = forms.modelform_factory(TubeEntry, form=TubeEditForm, fields=modificados)
+            form = clase(request.POST, instance=entrada)
+            if form.is_valid():
+                for campo in CAMPOS_EDITABLES:
+                    despues = _valor_legible(form.instance, campo)
+                    if despues != antes[campo]:
+                        etiqueta = str(TubeEntry._meta.get_field(campo).verbose_name)
+                        cambios.append((TubeStatusChange.Kind.EDITED, etiqueta, antes[campo], despues))
+            else:
+                errores.append(_errores(form))
+
+        if errores:
+            messages.error(request, f"No se guardó ningún cambio en {entrada.code}: " + " ".join(
+                texto if texto.endswith(".") else texto + "." for texto in errores))
+            return _volver(request)
+        if not cambios:
+            messages.info(request, f"{entrada.code}: no hubo cambios que guardar.")
+            return _volver(request)
+
+        # Aplicar todo junto.
+        tarea = {}
+        if nuevo_estado != entrada.status:
+            entrada.status = nuevo_estado
+            tarea["status"] = "En Progreso" if nuevo_estado == TubeEntry.Status.IN_PROGRESS else "Pendiente"
+        if nueva_fecha != entrada.due_date:
+            entrada.due_date = nueva_fecha
+            tarea["due_date"] = nueva_fecha
+        if nuevo_resp is not anterior_resp:
+            entrada.responsible = nuevo_resp
+            tarea["assigned_to"] = nuevo_resp
+        if entrada.source_task_id and tarea:
+            Task.objects.filter(pk=entrada.source_task_id).update(**tarea)
+        entrada.save()
+
+        # Un solo registro en el historial.
+        tipos = {kind for kind, _, _, _ in cambios}
+        detalle = "; ".join(
+            f"{etiqueta}: «{_recortar(de) or '—'}» → «{_recortar(a) or '—'}»" for _, etiqueta, de, a in cambios
+        )
+        if len(cambios) == 1 and tipos != {TubeStatusChange.Kind.EDITED}:
+            kind, _, de, a = cambios[0]
+            registrar_cambio(entrada, kind, request.user, de=de, a=a, notas=motivo)
+        else:
+            kind = tipos.pop() if len(tipos) == 1 else TubeStatusChange.Kind.UPDATED
+            notas = detalle + (f". Motivo: {motivo}" if motivo else "")
+            registrar_cambio(entrada, kind, request.user,
+                             a=", ".join(etiqueta for _, etiqueta, _, _ in cambios), notas=notas)
+        audit(request, "edit", module="achievements", object_repr=f"Tubo {entrada.code}",
+              detail=(detalle + (f". Motivo: {motivo}" if motivo else ""))[:1000])
+
+        # Avisos al responsable (nuevo y anterior).
+        cola = f" Motivo: {motivo}" if motivo else ""
+        if nuevo_resp is not anterior_resp:
+            notificar(nuevo_resp.user, f"Te asignaron {entrada.code}", f"{entrada.title}.{cola}",
+                      entrada, request.user)
+            if anterior_resp is not None:
+                notificar(anterior_resp.user, f"{entrada.code} pasó a {nuevo_resp.full_name}",
+                          cola.strip() or entrada.title, entrada, request.user)
+        elif tarea.get("due_date") and entrada.responsible_id:
+            notificar(entrada.responsible.user, f"{entrada.code}: nuevo plazo {nueva_fecha:%d-%m-%Y}",
+                      f"Compromiso reprogramado.{cola}", entrada, request.user)
+
+        etiquetas = [etiqueta.lower() for _, etiqueta, _, _ in cambios]
+        plural = "s" if len(cambios) != 1 else ""
+        messages.success(request, f"{entrada.code}: {len(cambios)} cambio{plural} guardado{plural} "
+                                  f"({', '.join(etiquetas)}).")
         return _volver(request)
 
 

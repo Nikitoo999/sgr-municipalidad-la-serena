@@ -23,7 +23,7 @@ from .notices_views import AlertReviewView, NoticesMarkReadView, NoticesView
 from .tubes_views import (
     TubeCloseView, TubeCommentView, TubeCreateView, TubeDetailView, TubeEditView,
     TubeEvidenceCreateView, TubeEvidenceDeleteView, TubeEvidenceReviewView, TubeListView,
-    TubeReassignView, TubeReopenView, TubeRescheduleView, TubeStatusView,
+    TubeReassignView, TubeReopenView, TubeRescheduleView, TubeStatusView, TubeUpdateView,
 )
 from .reports_views import ReportsChartsView, ReportsView
 
@@ -122,6 +122,7 @@ urlpatterns = [
     # Tubo de compromisos: reapertura, edición de datos y evidencias con validación.
     path('cumplimiento/tubos/<int:entry_id>/reabrir/', TubeReopenView.as_view(), name='tube_reopen'),
     path('cumplimiento/tubos/<int:entry_id>/editar/', TubeEditView.as_view(), name='tube_edit'),
+    path('cumplimiento/tubos/<int:entry_id>/actualizar/', TubeUpdateView.as_view(), name='tube_update'),
     path('cumplimiento/tubos/<int:entry_id>/evidencias/nueva/', TubeEvidenceCreateView.as_view(),
          name='tube_evidence_create'),
     path('cumplimiento/tubos/evidencias/<int:evidence_id>/validar/', TubeEvidenceReviewView.as_view(),
