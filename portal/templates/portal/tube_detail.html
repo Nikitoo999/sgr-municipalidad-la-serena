@@ -61,6 +61,8 @@
   .td-edit .fl{margin:0}
   .td-edit .help{margin:0}
   .td-edit .full{grid-column:1/-1}
+  .td-upd > .td-row3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  @media (max-width:700px){.td-upd > .td-row3{grid-template-columns:1fr}}
   details.td-more{border:1px solid var(--line);border-radius:10px;padding:0 14px;background:var(--bg)}
   details.td-more[open]{padding-bottom:14px}
   details.td-more summary{cursor:pointer;font-weight:700;padding:12px 0;list-style-position:inside}
@@ -75,15 +77,17 @@
   .td-actions .btn{width:100%;justify-content:center}
 
   /* Historial: tabla en pantallas anchas, fichas apiladas en el teléfono. */
-  .td-hwrap{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
-  .td-hist{width:100%;border-collapse:collapse;font-size:14px;table-layout:auto}
-  .td-hist th{background:var(--off-bg);text-align:left;font-weight:700;padding:10px 12px;white-space:nowrap}
+  .td-hwrap{border:1px solid var(--line);border-radius:10px;overflow-x:auto;background:#fff}
+  .td-hist{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
+  .td-hist col.c-date{width:15%}
+  .td-hist col.c-kind{width:15%}
+  .td-hist col.c-val{width:22%}
+  .td-hist col.c-who{width:14%}
+  .td-hist col.c-note{width:34%}
+  .td-hist th{background:var(--off-bg);text-align:left;font-weight:700;padding:10px 12px}
   .td-hist td{text-align:left;padding:10px 12px;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:break-word}
-  .td-hist .td-hdate{white-space:nowrap;color:var(--muted)}
-  .td-hist .td-hkind{font-weight:600;min-width:120px}
-  .td-hist .td-hwho{min-width:110px}
-  .td-hist .td-hval{min-width:140px;overflow-wrap:anywhere}
-  .td-hist .td-hnote{min-width:200px;overflow-wrap:anywhere}
+  .td-hist .td-hdate{color:var(--muted)}
+  .td-hist .td-hkind{font-weight:600}
 
   /* Comentarios. */
   .td-cmts{list-style:none;margin:10px 0 14px;padding:0;display:grid;gap:8px}
@@ -103,14 +107,14 @@
     .td-prev{flex-direction:column;align-items:stretch}
     .td-prev .td-pbox{width:100%}
     .td-foot .btn,.td-btns .btn,.td-reopen .btn{width:100%;justify-content:center}
+  }
+  @media (max-width:760px){
     .td-hwrap{border:0;background:none;border-radius:0}
-    .td-hist thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+    .td-hist colgroup,.td-hist thead{display:none}
     .td-hist,.td-hist tbody,.td-hist tr,.td-hist td{display:block;width:100%}
     .td-hist tr{border:1px solid var(--line);border-radius:10px;background:#fff;padding:8px 12px;margin-bottom:8px}
-    .td-hist td{border:0;padding:3px 0;display:grid;grid-template-columns:96px 1fr;gap:8px}
+    .td-hist td{border:0;padding:3px 0;display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px}
     .td-hist td::before{content:attr(data-label);font-size:12px;color:var(--muted);font-weight:600}
-    .td-hist .td-hdate{white-space:normal}
-    .td-hist .td-hnote,.td-hist .td-hval,.td-hist .td-hkind,.td-hist .td-hwho{min-width:0}
   }
 </style>
 {% endblock %}
@@ -251,7 +255,7 @@
   <form class="td-upd" id="td-upd" method="post" action="{% url 'tube_update' e.pk %}">
     {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
     <p class="help">Cambia una o varias cosas y guarda una sola vez: todo queda como un solo registro en el historial.</p>
-    <div class="td-edit">
+    <div class="td-edit td-row3">
       <div>
         <label class="fl" for="td-status">Estado</label>
         <select class="in" id="td-status" name="status" data-inicial="{{ e.status }}">
@@ -364,6 +368,7 @@
       <h3>Cerrar como «No aplica»</h3>
       <label class="sr" for="td-na-notes">Motivo</label>
       <input class="in" id="td-na-notes" name="notes" maxlength="500" minlength="5" required placeholder="Motivo (no corresponde a la delegación, duplicada...)">
+      <p class="help">Para solicitudes que no corresponden o están duplicadas. Deja de contar en el % realizado y se puede reabrir con motivo.</p>
       <button class="btn ghost" type="submit" data-confirm="¿Cerrar {{ e.code }} como «No aplica»?" data-confirm-text="Deja de contar en el % realizado. Se puede reabrir con motivo.">Cerrar como «No aplica»</button>
     </form>
   </div>
@@ -389,6 +394,7 @@
   {% if historial %}
   <div class="td-hwrap">
   <table class="td-hist">
+    <colgroup><col class="c-date"><col class="c-kind"><col class="c-val"><col class="c-who"><col class="c-note"></colgroup>
     <thead><tr><th scope="col">Fecha</th><th scope="col">Cambio</th><th scope="col">Anterior → nuevo</th><th scope="col">Autor</th><th scope="col">Observación</th></tr></thead>
     <tbody>
     {% for h in historial %}
