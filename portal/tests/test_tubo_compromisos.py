@@ -476,6 +476,19 @@ class HistorialYEdicionTests(TuboCompromisosBase):
         self.assertIn("«+56911111111» → «+56922222222»", cambio.notes)
         self.assertIn("Territorio: «—» → «Las Compañías»", cambio.notes)
 
+    def test_en_la_ventana_emergente_la_ficha_sigue_abierta(self):
+        """Desde el modal, cada acción vuelve a la misma ficha para hacer varias seguidas."""
+        self.login("dele")
+        detalle = reverse("tube_detail", args=[self.t1.pk])
+        resp = self.client.get(detalle + "?modal=1")
+        self.assertContains(resp, f'name="next" value="{detalle}?modal=1"')
+        self.assertContains(resp, f'action="{reverse("tube_edit", args=[self.t1.pk])}"')
+        resp = self.post("tube_edit", self.t1.pk, {**self.datos(territory="Centro"), "next": detalle + "?modal=1"})
+        self.assertRedirects(resp, detalle + "?modal=1", fetch_redirect_response=False)
+        resp = self.client.get(detalle + "?modal=1")
+        self.assertEqual(resp["X-Frame-Options"], "SAMEORIGIN")
+        self.assertContains(resp, "datos actualizados")
+
     def test_editar_sin_cambios_no_registra(self):
         self.login("dele")
         self.post("tube_edit", self.t1.pk, self.datos())

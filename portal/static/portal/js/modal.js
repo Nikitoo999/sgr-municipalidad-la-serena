@@ -58,6 +58,13 @@
     }
     // Errores de validación: la ventana principal vuelve a mostrar el inicio.
     if (form && form.dataset.hasErrors) post('errors');
+    // Páginas que siguen abiertas después de guardar (p. ej., la ficha de un
+    // compromiso del tubo): si llegan con un mensaje, algo cambió y la ventana
+    // principal se recarga al cerrar el modal.
+    try {
+      var avisos = document.getElementById('sgr-messages-data');
+      if (avisos && JSON.parse(avisos.textContent || '[]').length) post('changed');
+    } catch (err) { /* sin mensajes */ }
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !document.querySelector('.swal2-container')) post('close');
     });
@@ -96,6 +103,7 @@
       state.backdrop.remove();
       document.body.classList.remove('smodal-open');
       current = null;
+      if (state.changed) { window.location.reload(); return; }
       if (state.opener && state.opener.focus) state.opener.focus();
     };
     if (!force && state.dirty) {
@@ -142,7 +150,7 @@
     backdrop.querySelector('.smodal-close').addEventListener('click', function () { closeFrameModal(false); });
     document.body.appendChild(backdrop);
     document.body.classList.add('smodal-open');
-    current = { backdrop: backdrop, frame: frame, dirty: false, opener: opener };
+    current = { backdrop: backdrop, frame: frame, dirty: false, changed: false, opener: opener };
     backdrop.querySelector('.smodal-close').focus();
   }
 
@@ -160,6 +168,9 @@
         break;
       case 'errors':
         current.dirty = true;
+        break;
+      case 'changed':
+        current.changed = true;
         break;
       case 'close':
         closeFrameModal(false);

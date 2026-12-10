@@ -118,7 +118,7 @@
         {% if ev.review_notes %}<br>{{ ev.review_notes }}{% endif %}
         {% if ev.puede_validar %}
         {# data-no-disable: sgr.js deshabilita el primer botón al enviar y se perdería la decisión elegida. #}
-        <form class="td-review" method="post" action="{% url 'tube_evidence_review' ev.pk %}{% if sgr_embed %}?modal=1{% endif %}" data-no-disable="1">
+        <form class="td-review" method="post" action="{% url 'tube_evidence_review' ev.pk %}" data-no-disable="1">
           {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
           <label class="sr" for="ev-notes-{{ ev.pk }}">Observación para el responsable</label>
           <input class="in" id="ev-notes-{{ ev.pk }}" name="notes" maxlength="500" placeholder="Observación (obligatoria al rechazar o pedir corrección)">
@@ -132,7 +132,7 @@
         <br><span class="meta">La valida otro verificador (no puedes validar lo que subiste ni un compromiso a tu cargo).</span>
         {% endif %}
         {% if ev.puede_quitar %}
-        <form method="post" action="{% url 'tube_evidence_delete' ev.pk %}{% if sgr_embed %}?modal=1{% endif %}" style="margin-top:6px">
+        <form method="post" action="{% url 'tube_evidence_delete' ev.pk %}" style="margin-top:6px">
           {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
           <button class="btn ghost btn-sm" type="submit" data-confirm="¿Quitar la evidencia {{ ev.sequence }}?" data-confirm-text="Queda registrado en el historial del compromiso.">Quitar</button>
         </form>
@@ -147,7 +147,7 @@
   <p class="meta">Aún no hay evidencias adjuntas.</p>
   {% endif %}
   {% if puede_subir_evidencia %}
-  <form class="td-box" method="post" action="{% url 'tube_evidence_create' e.pk %}{% if sgr_embed %}?modal=1{% endif %}" enctype="multipart/form-data" style="margin-top:12px">
+  <form class="td-box" method="post" action="{% url 'tube_evidence_create' e.pk %}" enctype="multipart/form-data" style="margin-top:12px">
     {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
     <h3>Adjuntar evidencia</h3>
     <label class="fl" for="ev-file">Archivo (PDF o imagen, máx. 5 MB)</label>
@@ -173,7 +173,7 @@
 <section class="card" aria-labelledby="accTitle" style="margin-top:14px">
   <h2 id="accTitle">Acciones</h2>
   <div class="td-actions">
-    <form method="post" action="{% url 'tube_status' e.pk %}{% if sgr_embed %}?modal=1{% endif %}">
+    <form method="post" action="{% url 'tube_status' e.pk %}">
       {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
       <h3>Cambiar estado</h3>
       <label class="sr" for="td-status">Nuevo estado</label>
@@ -184,7 +184,7 @@
       <input class="in" id="td-status-notes" name="notes" maxlength="500" placeholder="Observación (opcional)">
       <button class="btn soft" type="submit">Guardar estado</button>
     </form>
-    <form method="post" action="{% url 'tube_reschedule' e.pk %}{% if sgr_embed %}?modal=1{% endif %}">
+    <form method="post" action="{% url 'tube_reschedule' e.pk %}">
       {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
       <h3>Reprogramar compromiso</h3>
       <label class="sr" for="td-due">Nueva fecha</label>
@@ -193,7 +193,7 @@
       <input class="in" id="td-due-notes" name="notes" maxlength="500" required placeholder="Motivo (avisa al usuario)">
       <button class="btn soft" type="submit">Reprogramar</button>
     </form>
-    <form method="post" action="{% url 'tube_reassign' e.pk %}{% if sgr_embed %}?modal=1{% endif %}">
+    <form method="post" action="{% url 'tube_reassign' e.pk %}">
       {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
       <h3>{% if e.responsible %}Reasignar responsable{% else %}Asignar responsable{% endif %}</h3>
       <label class="sr" for="td-resp">Nuevo responsable</label>
@@ -217,7 +217,7 @@
       <p class="td-warn">Hay {{ evidencias_pendientes }} evidencia{{ evidencias_pendientes|pluralize }} pendiente{{ evidencias_pendientes|pluralize }} de validación: hay que revisarla{{ evidencias_pendientes|pluralize }} antes de cerrar.</p>
     </div>
     {% else %}
-    <form method="post" action="{% url 'tube_close' e.pk %}{% if sgr_embed %}?modal=1{% endif %}" enctype="multipart/form-data">
+    <form method="post" action="{% url 'tube_close' e.pk %}" enctype="multipart/form-data">
       {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
       <h3>Cerrar como realizada</h3>
       <label class="sr" for="td-photo">Foto de respaldo</label>
@@ -229,7 +229,7 @@
       <button class="btn primary" type="submit">Cerrar solicitud</button>
     </form>
     {% endif %}
-    <form method="post" action="{% url 'tube_status' e.pk %}{% if sgr_embed %}?modal=1{% endif %}">
+    <form method="post" action="{% url 'tube_status' e.pk %}">
       {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
       <input type="hidden" name="status" value="not_applicable">
       <h3>Cerrar como «No aplica»</h3>
@@ -243,7 +243,7 @@
   {% if puede_editar_datos %}
   <details class="td-more" id="editar">
     <summary>Editar datos del compromiso</summary>
-    <form method="post" action="{% url 'tube_edit' e.pk %}{% if sgr_embed %}?modal=1{% endif %}">
+    <form method="post" action="{% url 'tube_edit' e.pk %}">
       {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
       <p class="help">Cada campo modificado queda en el historial con su valor anterior. El responsable, la fecha de compromiso y el estado se cambian con sus propias acciones.</p>
       <div class="td-edit">
@@ -305,7 +305,7 @@
 {% if puede_reabrir %}
 <section class="card" aria-labelledby="reopenTitle" style="margin-top:14px">
   <h2 id="reopenTitle">Reabrir compromiso</h2>
-  <form class="td-inline" method="post" action="{% url 'tube_reopen' e.pk %}{% if sgr_embed %}?modal=1{% endif %}">
+  <form class="td-inline" method="post" action="{% url 'tube_reopen' e.pk %}">
     {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
     <label class="sr" for="td-reopen-notes">Motivo de la reapertura</label>
     <input class="in" id="td-reopen-notes" name="notes" maxlength="500" minlength="5" required placeholder="Motivo (trabajo incompleto, cierre por error...)" style="flex:1;min-width:240px">
@@ -346,7 +346,7 @@
   {% empty %}
   <p class="meta">Aún no hay comentarios.</p>
   {% endfor %}
-  <form method="post" action="{% url 'tube_comment' e.pk %}{% if sgr_embed %}?modal=1{% endif %}" style="display:grid;gap:8px">
+  <form method="post" action="{% url 'tube_comment' e.pk %}" style="display:grid;gap:8px">
     {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
     <label class="fl" for="td-comment">Nuevo comentario</label>
     <textarea class="in" id="td-comment" name="text" rows="2" maxlength="1000" required></textarea>

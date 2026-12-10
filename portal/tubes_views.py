@@ -60,7 +60,7 @@ from . import access
 from .period_context import operational_records, transfer_history
 from .access import ModulePermissionMixin
 from .audit import audit
-from .modal import ModalFormMixin
+from .modal import ModalFormMixin, is_modal
 from .modules import MODULE_ICONS, MODULE_LABELS
 from .validators import ATTACHMENT_MAX_MB
 
@@ -670,7 +670,9 @@ class TubeDetailView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, 
             "canales": TubeEntry.Channel.choices,
             "origenes": TubeEntry.Origin.choices,
             "reprogramaciones": entrada.history.filter(kind=TubeStatusChange.Kind.RESCHEDULE).count(),
-            "volver": self.request.path,
+            # En la ventana emergente, cada acción vuelve a la misma ficha
+            # (sigue abierta) para poder hacer varias seguidas.
+            "volver": self.request.path + ("?modal=1" if is_modal(self.request) else ""),
             "hoy": hoy.isoformat(),
         })
         return context
