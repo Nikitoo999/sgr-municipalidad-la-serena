@@ -367,6 +367,12 @@ class EvidenciasTests(TuboCompromisosBase):
         resp = self.client.get(reverse("tube_detail", args=[self.t1.pk]))
         self.assertContains(resp, "Avance de la poda")
         self.assertContains(resp, "1 evidencia por validar")
+        # Miniatura en la tabla (la imagen se ve reducida, no completa).
+        self.assertContains(resp, 'class="td-thumb"')
+        self.assertContains(resp, "Vista previa de la evidencia 1")
+        # Vista previa del archivo elegido y botón para quitarlo antes de subir.
+        self.assertContains(resp, 'id="ev-prev"')
+        self.assertContains(resp, "Quitar archivo")
 
 
 class ValidacionTests(TuboCompromisosBase):

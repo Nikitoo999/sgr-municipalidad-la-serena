@@ -21,6 +21,19 @@
   .td-edit .full{grid-column:1/-1}
   details.td-more{margin-top:14px}
   details.td-more summary{cursor:pointer;font-weight:700}
+  /* Vista previa de evidencias: miniatura, nunca la imagen completa. */
+  .td-ev{display:flex;gap:10px;align-items:flex-start}
+  .td-thumb{flex:0 0 auto;width:72px;height:54px;border:1px solid var(--line);border-radius:8px;overflow:hidden;display:grid;place-items:center;background:var(--off-bg,#f4f4f5);color:var(--muted);font-size:12px;font-weight:700;text-decoration:none}
+  .td-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .td-prev{display:flex;gap:12px;align-items:center;border:1px dashed var(--line);border-radius:10px;padding:10px}
+  .td-prev[hidden]{display:none}
+  .td-prev .td-pbox{position:relative;flex:0 0 auto;width:160px;height:120px;border:1px solid var(--line);border-radius:8px;overflow:hidden;display:grid;place-items:center;background:var(--off-bg,#f4f4f5);color:var(--muted);font-weight:700}
+  .td-prev .td-pbox img{width:100%;height:100%;object-fit:cover;display:block}
+  .td-prev .td-pbox iframe{width:100%;height:100%;border:0;pointer-events:none;background:#fff}
+  .td-prev .td-ptag{position:absolute;left:6px;bottom:6px;background:var(--bad,#b42318);color:#fff;font-size:11px;font-weight:700;border-radius:6px;padding:2px 6px}
+  .td-prev .td-pinfo{display:grid;gap:6px;min-width:0}
+  .td-prev .td-pname{font-weight:600;overflow-wrap:anywhere}
+  .td-perr{color:var(--bad,#b42318);font-weight:600}
 </style>
 {% endblock %}
 {% block content %}
@@ -94,7 +107,10 @@
     {% for ev in evidencias %}
     <tr id="evidencia-{{ ev.sequence }}">
       <td>{{ ev.sequence }}</td>
-      <td><a href="{{ ev.file.url }}" target="_blank" rel="noopener">{{ ev.file_name }}</a><br>{{ ev.description }}</td>
+      <td><div class="td-ev">
+        <a class="td-thumb" href="{{ ev.file.url }}" target="_blank" rel="noopener" title="Abrir {{ ev.file_name }}">{% if ev.is_image %}<img src="{{ ev.file.url }}" alt="Vista previa de la evidencia {{ ev.sequence }}" loading="lazy">{% else %}PDF{% endif %}</a>
+        <div><a href="{{ ev.file.url }}" target="_blank" rel="noopener">{{ ev.file_name }}</a><br>{{ ev.description }}</div>
+      </div></td>
       <td>{{ ev.uploaded_by_name }}<br><span class="meta">{{ ev.created_at|date:"d/m/Y H:i" }}</span></td>
       <td>
         <span class="badge {% if ev.review_status == 'approved' %}b-ok{% elif ev.review_status == 'pending' %}b-info{% elif ev.review_status == 'correction' %}b-warn{% else %}b-bad{% endif %}">{{ ev.get_review_status_display }}</span>
@@ -136,6 +152,15 @@
     <h3>Adjuntar evidencia</h3>
     <label class="fl" for="ev-file">Archivo (PDF o imagen, máx. 5 MB)</label>
     <input class="in" id="ev-file" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required>
+    <div class="td-prev" id="ev-prev" hidden aria-live="polite">
+      <div class="td-pbox" id="ev-prev-box"></div>
+      <div class="td-pinfo">
+        <span class="td-pname" id="ev-prev-name"></span>
+        <span class="meta" id="ev-prev-size"></span>
+        <span class="td-perr" id="ev-prev-err" hidden></span>
+        <div><button class="btn ghost btn-sm" type="button" id="ev-prev-clear">Quitar archivo</button></div>
+      </div>
+    </div>
     <label class="fl" for="ev-desc">Descripción</label>
     <input class="in" id="ev-desc" name="description" maxlength="200" minlength="5" required placeholder="Qué muestra (p. ej., poda terminada en el pasaje)">
     <div><button class="btn soft" type="submit">Adjuntar evidencia</button></div>
@@ -335,6 +360,67 @@
 <script>
 (function () {
   'use strict';
+  // Vista previa del archivo elegido antes de subirlo, con opción de quitarlo.
+  var input = document.getElementById('ev-file');
+  if (input) {
+    var MAX_MB = 5;
+    var prev = document.getElementById('ev-prev');
+    var box = document.getElementById('ev-prev-box');
+    var nombre = document.getElementById('ev-prev-name');
+    var peso = document.getElementById('ev-prev-size');
+    var error = document.getElementById('ev-prev-err');
+    var url = null;
+    var limpiar = function () {
+      if (url) { URL.revokeObjectURL(url); url = null; }
+      box.textContent = '';
+      input.setCustomValidity('');
+    };
+    var tamano = function (bytes) {
+      return bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + ' KB'
+        : (bytes / (1024 * 1024)).toFixed(1).replace('.', ',') + ' MB';
+    };
+    input.addEventListener('change', function () {
+      limpiar();
+      var archivo = input.files && input.files[0];
+      if (!archivo) { prev.hidden = true; return; }
+      var ext = (archivo.name.split('.').pop() || '').toLowerCase();
+      var esImagen = ['jpg', 'jpeg', 'png', 'webp'].indexOf(ext) !== -1;
+      var esPdf = ext === 'pdf';
+      nombre.textContent = archivo.name;
+      peso.textContent = tamano(archivo.size);
+      var problema = '';
+      if (!esImagen && !esPdf) problema = 'Solo se aceptan PDF o imágenes (JPG, PNG, WEBP).';
+      else if (archivo.size > MAX_MB * 1024 * 1024) problema = 'El archivo pesa más de ' + MAX_MB + ' MB.';
+      error.textContent = problema;
+      error.hidden = !problema;
+      input.setCustomValidity(problema);
+      url = URL.createObjectURL(archivo);
+      if (esImagen) {
+        var img = document.createElement('img');
+        img.src = url; img.alt = 'Vista previa de ' + archivo.name;
+        box.appendChild(img);
+      } else if (esPdf) {
+        var marco = document.createElement('iframe');
+        marco.src = url + '#toolbar=0&navpanes=0&view=FitH';
+        marco.title = 'Vista previa de ' + archivo.name;
+        box.appendChild(marco);
+        var etiqueta = document.createElement('span');
+        etiqueta.className = 'td-ptag'; etiqueta.textContent = 'PDF';
+        box.appendChild(etiqueta);
+      } else {
+        box.textContent = ext.toUpperCase() || '?';
+      }
+      prev.hidden = false;
+    });
+    document.getElementById('ev-prev-clear').addEventListener('click', function () {
+      limpiar();
+      input.value = '';
+      prev.hidden = true;
+      error.hidden = true;
+      input.focus();
+    });
+  }
+
   // Confirmación antes de quitar una evidencia, cerrar como «No aplica» o reabrir.
   document.querySelectorAll('[data-confirm]').forEach(function (button) {
     button.addEventListener('click', function (e) {
