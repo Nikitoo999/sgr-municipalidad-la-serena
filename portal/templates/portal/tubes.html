@@ -43,6 +43,10 @@
   .tb-done-ok{color:var(--ok);font-weight:700}
   .tb-empty{color:var(--muted);font-size:13px;text-align:center;padding:18px 6px;border:1px dashed #dccfc8;border-radius:8px}
   .tb-more{font-size:12px;color:var(--muted);text-align:center;margin-top:8px}
+  .tb-plazos{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px}
+  .tb-plazos a.badge{text-decoration:none}
+  .tb-plazos a.badge[aria-current="true"]{outline:2px solid currentColor;outline-offset:1px}
+  .tb-card .ev{font-size:12px;color:var(--info);font-weight:600}
   @media (max-width:1100px){.tb-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media (max-width:560px){.tb-kpis{grid-template-columns:1fr}.tb-board{grid-template-columns:repeat(4,85vw)}}
 </style>
@@ -89,12 +93,43 @@
         <option value="1"{% if prio %} selected{% endif %}>Solo prioritarias (traspaso)</option>
     </select>
     </div>
+    {% if ver_filtro_resp %}
+    <div class="statebox">
+    <label for="resp">Responsable</label>
+    <select class="in" id="resp" name="resp">
+        <option value=""{% if not resp %} selected{% endif %}>Todos</option>
+        {% for valor, etiqueta in filtros_responsable %}
+        <option value="{{ valor }}"{% if resp == valor %} selected{% endif %}>{{ etiqueta }}</option>
+        {% endfor %}
+        {% for r in opciones_resp %}
+        <option value="{{ r.pk }}"{% if resp == r.pk|stringformat:"d" %} selected{% endif %}>{{ r.full_name }}</option>
+        {% endfor %}
+    </select>
+    </div>
+    {% endif %}
+    <div class="statebox">
+    <label for="plazo">Plazo</label>
+    <select class="in" id="plazo" name="plazo">
+        <option value=""{% if not plazo %} selected{% endif %}>Todos</option>
+        {% for valor, etiqueta in filtros_plazo %}
+        <option value="{{ valor }}"{% if plazo == valor %} selected{% endif %}>{{ etiqueta }}</option>
+        {% endfor %}
+    </select>
+    </div>
     <button class="btn primary" type="submit">Filtrar</button>
     <a class="btn-outline" href="{% url 'tubes' %}?vista={{ vista }}" aria-label="Limpiar filtros">{% sgr_icon 'x' 16 %}</a>
     <a class="btn-outline" href="{% url 'achievements' %}">Volver a cumplimiento</a>
 </form>
 </section>
 
+{% if plazos.vencidos or plazos.proximos or plazos.sin_fecha %}
+<p class="tb-plazos" role="status" aria-label="Control de vencimientos">
+  <span class="meta">Compromisos abiertos:</span>
+  {% if plazos.vencidos %}<a class="badge b-bad" href="{{ url_plazo.vencidos }}"{% if plazo == 'vencidos' %} aria-current="true"{% endif %}>{{ plazos.vencidos }} vencido{{ plazos.vencidos|pluralize }}</a>{% endif %}
+  {% if plazos.proximos %}<a class="badge b-warn" href="{{ url_plazo.proximos }}"{% if plazo == 'proximos' %} aria-current="true"{% endif %}>{{ plazos.proximos }} próximo{{ plazos.proximos|pluralize }} a vencer</a>{% endif %}
+  {% if plazos.sin_fecha %}<a class="badge b-off" href="{{ url_plazo.sin_fecha }}"{% if plazo == 'sin_fecha' %} aria-current="true"{% endif %}>{{ plazos.sin_fecha }} sin fecha de compromiso</a>{% endif %}
+</p>
+{% endif %}
 {% if sin_registros %}<p class="state" role="status">Sin registros</p>{% endif %}
 {% if vista == 'tablero' %}
 <section class="tb-kpis" aria-label="Resumen del tubo">
@@ -126,7 +161,7 @@
 </details>
 {% endif %}
 {% if no_aplica %}<p class="meta">{{ no_aplica }} solicitud{{ no_aplica|pluralize:"es" }} marcada{{ no_aplica|pluralize }} como «No aplica» no se muestra{{ no_aplica|pluralize:"n" }} en el tablero (ver Planilla).</p>{% endif %}
-{% if can_edit %}<p class="meta">Arrastra una tarjeta a otra columna o usa su botón de avance. Para pasar a «Realizados» se pide la foto de respaldo y el código de verificación.</p>{% endif %}
+{% if can_edit %}<p class="meta">Arrastra una tarjeta a otra columna o usa su botón de avance. Para pasar a «Realizados» se pide la foto de respaldo y el código de verificación. Asignar, reprogramar, adjuntar evidencias, cerrar como «No aplica» o reabrir se hace en «Ver».</p>{% endif %}
 
 <div class="tb-board" id="tubeBoard" data-can-edit="{{ can_edit|yesno:'1,' }}">
   {% for col in columnas %}
@@ -154,12 +189,13 @@
         {% if e.vencida %}<p class="warn">Compromiso vencido ({{ e.due_date|date:"d/m/Y" }})</p>
         {% elif e.proxima %}<p class="warn" style="color:var(--warn)">Próxima a vencer ({{ e.due_date|date:"d/m/Y" }})</p>{% endif %}
         {% if e.fuera_de_plazo %}<p class="warn" style="color:var(--warn)">Realizada fuera de plazo</p>{% endif %}
+        {% if e.n_evidencias %}<p class="ev">Evidencias: {{ e.n_evidencias }}{% if e.n_por_validar %} · {{ e.n_por_validar }} por validar{% endif %}</p>{% endif %}
         <div class="tb-card-foot">
           {% if e.status == 'done' %}
           <span class="tb-done-ok">Concluido{% if e.completed_at %} · {{ e.completed_at|date:"d/m/Y" }}{% endif %}</span>
           <a href="{% url 'tube_detail' e.pk %}" data-sgr-modal data-modal-title="{{ e.code }}">Ver detalle</a>
           {% else %}
-          <span>Responsable: {% if e.responsible %}{{ e.responsible.full_name }}{% else %}Sin asignar{% endif %}</span>
+          <span>Responsable: {% if e.responsible %}{{ e.responsible.full_name }}{% else %}<span class="badge b-warn">Sin asignar</span>{% endif %}</span>
           <a href="{% url 'tube_detail' e.pk %}" data-sgr-modal data-modal-title="{{ e.code }}">Ver</a>
           {% if can_edit and e.siguiente %}
           <button type="button" class="tb-next{% if e.siguiente.0 == 'done' %} do{% endif %}" data-move="{{ e.siguiente.0 }}">{{ e.siguiente.1 }}</button>
@@ -209,14 +245,15 @@
         <a href="{% url 'tube_detail' e.pk %}" data-sgr-modal data-modal-title="{{ e.code }}"><strong>{{ e.code }}</strong></a> · {{ e.get_channel_display }} · {{ e.delegation.name }}
         {% if e.priority %}<span class="badge b-prio">PRIORITARIO</span>{% endif %}
         {% if e.vencida %}<span class="badge b-bad">Vencida</span>{% elif e.proxima %}<span class="badge b-warn">Próxima a vencer</span>{% endif %}
-        {% if e.fuera_de_plazo %}<span class="badge b-warn">Fuera de plazo</span>{% endif %}<br>
+        {% if e.fuera_de_plazo %}<span class="badge b-warn">Fuera de plazo</span>{% endif %}
+        {% if e.n_por_validar %}<span class="badge b-info">{{ e.n_por_validar }} evidencia{{ e.n_por_validar|pluralize }} por validar</span>{% endif %}<br>
         {{ e.title }}<br>
         <span class="meta">
             {{ e.get_origin_display }} · {{ e.requester }}{% if e.contact_phone %} · Tel. {{ e.contact_phone }}{% else %} · <em>sin teléfono (no suma)</em>{% endif %}{% if e.territory %} · {{ e.territory }}{% endif %}
             {% if e.letter_number %} · Carta N° {{ e.letter_number }}{% endif %}
         </span>
         </td>
-        <td>{% if e.responsible %}{{ e.responsible.full_name }}{% else %}Sin asignar{% endif %}</td>
+        <td>{% if e.responsible %}{{ e.responsible.full_name }}{% else %}<span class="badge b-warn">Sin asignar</span>{% endif %}</td>
         <td>
         Solicitud: {{ e.request_date|date:"d/m/Y" }}<br>
         Compromiso: {% if e.due_date %}{{ e.due_date|date:"d/m/Y" }}{% else %}—{% endif %}
@@ -227,16 +264,17 @@
         </td>
         <td>
         Código: <strong>{{ e.verification_code }}</strong>
-        {% if e.proof_image %}<br><a href="{{ e.proof_image.url }}" target="_blank" rel="noopener">Ver foto</a>{% endif %}
+        {% if e.status == 'done' and e.proof_image %}<br><a href="{{ e.proof_image.url }}" target="_blank" rel="noopener">Ver foto</a>{% endif %}
+        {% if e.n_evidencias %}<br><span class="meta">Evidencias: {{ e.n_evidencias }}</span>{% endif %}
         </td>
         {% if can_edit %}
         <td>
-        {% if e.status != 'done' %}
+        {% if e.status != 'done' and e.status != 'not_applicable' %}
         <form method="post" action="{% url 'tube_status' e.pk %}" style="display:flex;gap:6px;margin-bottom:8px">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ volver }}">
             <select class="in" name="status" aria-label="Nuevo estatus de {{ e.code }}">
-            {% for valor, etiqueta in estados_editables %}
+            {% for valor, etiqueta in estados_abiertos %}
             <option value="{{ valor }}"{% if e.status == valor %} selected{% endif %}>{{ etiqueta }}</option>
             {% endfor %}
             </select>
@@ -251,7 +289,7 @@
             <button class="btn primary" type="submit">Cerrar</button>
         </form>{% endif %}
         {% else %}
-        Cerrada
+        Cerrada · <a href="{% url 'tube_detail' e.pk %}" data-sgr-modal data-modal-title="{{ e.code }}">{% if e.source_task_id %}Ver detalle{% else %}Ver o reabrir{% endif %}</a>
         {% endif %}
         </td>
         {% endif %}
@@ -382,6 +420,11 @@ Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}
       <div class="full">
         <label class="fl" for="c-code">Código de verificación que aparece en la foto <span class="req" aria-hidden="true">*</span></label>
         <input class="in" id="c-code" name="code" maxlength="8" required autocomplete="off" style="text-transform:uppercase">
+      </div>
+      <div class="full">
+        <label class="fl" for="c-notes">Resultado de la gestión (opcional)</label>
+        <textarea class="in" id="c-notes" name="notes" rows="2" maxlength="1000"></textarea>
+        <p class="help">Si el compromiso tiene evidencias pendientes de validación, primero hay que revisarlas.</p>
       </div>
       <div class="formfoot full">
         <button type="button" class="btn ghost" data-close-modal>Cancelar</button>

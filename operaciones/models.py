@@ -57,6 +57,11 @@ def attention_attachment_path(instance, filename):
     return _code_prefixed_path("atenciones/adjuntos", instance.number or "ATN-sn", filename)
 
 
+def tube_evidence_path(instance, filename):
+    """Evidencia de un compromiso: ``tubos/evidencias/AAAA/MM/TUB-00012_<archivo>``."""
+    return _code_prefixed_path("tubos/evidencias", instance.entry.code or "TUB-sn", filename)
+
+
 
 
 class Task(BaseModel):
@@ -776,6 +781,10 @@ class TubeEntry(BaseModel):
         validators=[validate_image_file], verbose_name="Foto de respaldo (máx. 2 MB)",
     )
     completed_at = models.DateTimeField(null=True, blank=True, verbose_name="Fecha de realización")
+    closure_notes = models.TextField(
+        blank=True, default="", verbose_name="Resultado del cierre",
+        help_text="Qué se hizo (Realizado) o por qué no corresponde (No aplica).",
+    )
     organization = models.ForeignKey(
         CommunityOrganization, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="tube_entries", verbose_name="Organización solicitante",
@@ -914,14 +923,21 @@ class WeeklyClosure(BaseModel):
 
 class TubeStatusChange(BaseModel):
     """Historial de una solicitud del tubo (RF-018): estado anterior y nuevo,
-    reprogramaciones, reasignaciones y cierre, con autor, fecha y observación."""
+    reprogramaciones, asignaciones, evidencias, validaciones, cierre,
+    reapertura y edición de datos, con autor, fecha y observación."""
 
     class Kind(models.TextChoices):
         CREATED = "created", "Ingreso"
         STATUS = "status", "Cambio de estado"
         RESCHEDULE = "reschedule", "Reprogramación"
+        ASSIGN = "assign", "Asignación"
         REASSIGN = "reassign", "Reasignación"
+        EVIDENCE = "evidence", "Evidencia"
+        REVIEW = "review", "Validación de evidencia"
         CLOSED = "closed", "Cierre con foto y código"
+        DISCARDED = "discarded", "Cierre como «No aplica»"
+        REOPENED = "reopened", "Reapertura"
+        EDITED = "edited", "Edición de datos"
         PRIORITY = "priority", "Traspaso con prioridad"
 
     entry = models.ForeignKey(
@@ -944,6 +960,79 @@ class TubeStatusChange(BaseModel):
 
     def __str__(self):
         return f"{self.entry.code}: {self.get_kind_display()}"
+
+
+class TubeEvidence(BaseModel):
+    """Evidencia adjunta a un compromiso del tubo (foto o PDF del avance).
+
+    La sube el responsable del compromiso, o quien edita el tubo, mientras el
+    compromiso está abierto. Un verificador distinto de quien la subió y del
+    responsable la aprueba, la rechaza o pide corrección; la observación es
+    obligatoria al rechazar o pedir corrección (igual que en la agenda). Las
+    evidencias revisadas no se borran: quedan como respaldo del historial.
+    Las reglas viven en ``operaciones.tube_rules``.
+    """
+
+    entry = models.ForeignKey(
+        TubeEntry, on_delete=models.CASCADE, related_name="evidences", verbose_name="Compromiso",
+    )
+    sequence = models.PositiveSmallIntegerField(verbose_name="N° de evidencia")
+    file = models.FileField(
+        upload_to=tube_evidence_path, max_length=255, validators=[validate_attachment_file],
+        verbose_name="Archivo (PDF o imagen, máx. 5 MB)",
+    )
+    description = models.CharField(max_length=200, verbose_name="Descripción")
+    uploaded_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="tube_evidences", verbose_name="Subida por",
+    )
+    review_status = models.CharField(
+        max_length=12, choices=ReviewStatus.choices, default=ReviewStatus.PENDING,
+        verbose_name="Resultado de la validación",
+    )
+    reviewed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="reviewed_tube_evidences", verbose_name="Validada por",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name="Fecha de validación")
+    review_notes = models.TextField(blank=True, default="", verbose_name="Observación del verificador")
+
+    class Meta:
+        verbose_name = "Evidencia del tubo"
+        verbose_name_plural = "Evidencias del tubo"
+        db_table = "tubo_evidencia"
+        ordering = ["entry", "sequence"]
+        constraints = [
+            models.UniqueConstraint(fields=["entry", "sequence"], name="uniq_tubo_evidencia_secuencia"),
+        ]
+
+    def __str__(self):
+        return self.label
+
+    @property
+    def label(self):
+        """"Evidencia 2" (correlativo dentro del compromiso)."""
+        return f"Evidencia {self.sequence}"
+
+    @property
+    def file_name(self):
+        return os.path.basename(self.file.name) if self.file else ""
+
+    @property
+    def is_image(self):
+        return self.file_name.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
+
+    @property
+    def uploaded_by_name(self):
+        if self.uploaded_by_id is None:
+            return "—"
+        return self.uploaded_by.get_full_name() or self.uploaded_by.username
+
+    @property
+    def reviewed_by_name(self):
+        if self.reviewed_by_id is None:
+            return "—"
+        return self.reviewed_by.get_full_name() or self.reviewed_by.username
 
 
 class Notice(BaseModel):

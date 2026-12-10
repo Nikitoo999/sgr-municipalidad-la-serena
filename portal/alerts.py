@@ -6,7 +6,8 @@ quién marcó cuál como revisada (``AlertReview``), sin borrar el evento.
 Tipos:
 
 - Compromisos del tubo vencidos o próximos a vencer (RF-019).
-- Evidencias de la agenda y atenciones pendientes de validación (verificador).
+- Evidencias de la agenda, del tubo y atenciones pendientes de validación
+  (verificador).
 - Registros propios rechazados o con corrección solicitada (funcionario).
 - Ausencia de registros: funcionarios sin ingresos hace varios días hábiles
   (diapositiva 18; nuevo requerimiento, puntos 3 y 4).
@@ -73,7 +74,7 @@ def notices_for(request):
 
 def alertas_baratas(request, hoy=None):
     """Alertas rápidas de calcular (también alimentan el contador)."""
-    from operaciones.models import Attention, Evidence
+    from operaciones.models import Attention, Evidence, TubeEvidence
     from operaciones.rules import is_verifier
 
     from .agenda_views import tareas_del_alcance
@@ -137,6 +138,22 @@ def alertas_baratas(request, hoy=None):
                 responsable=a.responsible.get_full_name() or a.responsible.username,
                 fecha=timezone.localtime(a.created_at).date(), url=reverse("attentions_detail", args=[a.pk]),
             ))
+    if verificador and info.can("achievements", "view"):
+        # Evidencias del tubo por validar: no las que subió ni las de compromisos a su cargo.
+        ev_tubo = (
+            TubeEvidence.alive.filter(review_status="pending", entry__in=tubos_del_alcance(request))
+            .exclude(uploaded_by_id=user.pk)
+            .exclude(entry__responsible__user_id=user.pk)
+            .select_related("entry__responsible__user").order_by("created_at")[:100]
+        )
+        for ev in ev_tubo:
+            responsable = ev.entry.responsible
+            out.append(Alerta(
+                key=f"tubo-evidencia:{ev.pk}", tipo="Evidencia del tubo por validar", nivel="media",
+                motivo=f"{ev.entry.code} · {ev.entry.title}: {ev.label.lower()} sin revisar.",
+                responsable=responsable.full_name if responsable else "Sin asignar",
+                fecha=timezone.localtime(ev.created_at).date(), url=reverse("tube_detail", args=[ev.entry_id]),
+            ))
 
     # Lo propio rechazado o con corrección (para que el funcionario lo corrija).
     propias = Attention.alive.filter(responsible_id=user.pk, validation_status__in=("rejected", "correction"))[:50]
@@ -158,6 +175,19 @@ def alertas_baratas(request, hoy=None):
             responsable="Tú", fecha=timezone.localtime(ev.validated_at or ev.updated_at).date(),
             url=reverse("tasks"),
         ))
+    if info.can("achievements", "view"):
+        propias_tubo = TubeEvidence.alive.filter(
+            uploaded_by_id=user.pk, review_status__in=("rejected", "correction"),
+            entry__in=tubos_del_alcance(request),
+        ).select_related("entry")[:50]
+        for ev in propias_tubo:
+            out.append(Alerta(
+                key=f"mi-evidencia-tubo:{ev.pk}:{ev.review_status}", tipo="Evidencia observada", nivel="alta",
+                motivo=(f"{ev.entry.code} · {ev.label}: {ev.get_review_status_display().lower()}. "
+                        f"{ev.review_notes}"),
+                responsable="Tú", fecha=timezone.localtime(ev.reviewed_at or ev.updated_at).date(),
+                url=reverse("tube_detail", args=[ev.entry_id]),
+            ))
     return out
 
 

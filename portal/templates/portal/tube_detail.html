@@ -9,10 +9,18 @@
   .td-grid dt{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
   .td-grid dd{margin:0;font-weight:600}
   .td-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:6px}
-  .td-actions form{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:8px;align-content:start}
-  .td-actions h3{font-size:14px;margin:0}
+  .td-actions form,.td-box{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:8px;align-content:start}
+  .td-actions h3,.td-box h3{font-size:14px;margin:0}
   .td-hist{width:100%;border-collapse:collapse;font-size:14px}
   .td-hist th,.td-hist td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  .td-note{background:var(--info-bg);border-radius:8px;padding:8px 12px;margin-top:8px}
+  .td-warn{background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:8px 12px;font-weight:600}
+  .td-inline{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .td-review{display:grid;gap:6px;margin-top:8px}
+  .td-edit{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 14px;margin-top:10px}
+  .td-edit .full{grid-column:1/-1}
+  details.td-more{margin-top:14px}
+  details.td-more summary{cursor:pointer;font-weight:700}
 </style>
 {% endblock %}
 {% block content %}
@@ -42,10 +50,13 @@
 </section>{% endif %}
 <section class="card">
   <p>
-    <span class="badge {% if e.status == 'done' %}b-ok{% elif e.status == 'pending' %}b-warn{% else %}b-info{% endif %}">{{ e.get_status_display }}</span>
+    <span class="badge {% if e.status == 'done' %}b-ok{% elif e.status == 'pending' %}b-warn{% elif e.status == 'not_applicable' %}b-off{% else %}b-info{% endif %}">{{ e.get_status_display }}</span>
     {% if e.priority %}<span class="badge b-prio">PRIORITARIO</span>{% endif %}
     {% if e.vencida %}<span class="badge b-bad">Vencida</span>{% elif e.proxima %}<span class="badge b-warn">Próxima a vencer</span>{% endif %}
+    {% if abierta and not e.due_date %}<span class="badge b-off">Sin fecha de compromiso</span>{% endif %}
     {% if e.fuera_de_plazo %}<span class="badge b-warn">Realizada fuera de plazo</span>{% endif %}
+    {% if abierta and not e.responsible %}<span class="badge b-warn">Sin asignar</span>{% endif %}
+    {% if evidencias_pendientes %}<span class="badge b-info">{{ evidencias_pendientes }} evidencia{{ evidencias_pendientes|pluralize }} por validar</span>{% endif %}
     {% if not e.has_contact %}<span class="badge b-off">Sin teléfono: no suma puntaje</span>{% endif %}
   </p>
   {% if e.priority_reason %}<p class="meta">{{ e.priority_reason }}</p>{% endif %}
@@ -59,17 +70,81 @@
     <div><dt>Responsable</dt><dd>{% if e.responsible %}{{ e.responsible.full_name }}{% else %}Sin asignar{% endif %}</dd></div>
     <div><dt>Área de apoyo</dt><dd>{{ e.support_area|default:"—" }}</dd></div>
     <div><dt>Fecha de solicitud</dt><dd>{{ e.request_date|date:"d/m/Y" }}</dd></div>
-    <div><dt>Compromiso</dt><dd>{{ e.due_date|date:"d/m/Y"|default:"—" }}</dd></div>
+    <div><dt>Compromiso</dt><dd>{{ e.due_date|date:"d/m/Y"|default:"—" }}{% if reprogramaciones %} <span class="meta">· reprogramada {{ reprogramaciones }} ve{{ reprogramaciones|pluralize:"z,ces" }}</span>{% endif %}</dd></div>
     <div><dt>Código de verificación</dt><dd>{{ e.verification_code }}</dd></div>
     {% if e.letter_number %}<div><dt>N° de carta</dt><dd>{{ e.letter_number }}</dd></div>{% endif %}
     {% if e.completed_at %}<div><dt>Realizada el</dt><dd>{{ e.completed_at|date:"d/m/Y H:i" }}</dd></div>{% endif %}
     {% if e.carried_to_period %}<div><dt>Traspasada al período</dt><dd>{{ e.carried_to_period.name }}</dd></div>{% endif %}
   </dl>
   {% if e.notes %}<p><strong>Avance y observaciones:</strong> {{ e.notes }}</p>{% endif %}
-  {% if e.proof_image %}<p><a href="{{ e.proof_image.url }}" target="_blank" rel="noopener">Ver foto de respaldo</a></p>{% endif %}
+  {% if e.status == 'done' and e.proof_image %}<p><a href="{{ e.proof_image.url }}" target="_blank" rel="noopener">Ver foto de respaldo</a></p>{% endif %}
+  {% if e.closure_notes %}<p class="td-note"><strong>{% if e.status == 'not_applicable' %}Motivo de «No aplica»{% else %}Resultado del cierre{% endif %}:</strong> {{ e.closure_notes }}</p>{% endif %}
 </section>
 
-{% if can_edit and e.status != 'done' and e.status != 'not_applicable' %}
+{% if not e.source_task_id %}
+<section class="card" aria-labelledby="evTitle" style="margin-top:14px">
+  <h2 id="evTitle">Evidencias <span class="meta">· {{ evidencias|length }} adjunta{{ evidencias|length|pluralize }}{% if evidencias_pendientes %} · {{ evidencias_pendientes }} por validar{% endif %}</span></h2>
+  <p class="meta">Fotos o documentos (PDF o imagen, máx. 5 MB) que respaldan el avance. Las valida un verificador (Delegado o superior) que no las subió ni es el responsable. No se puede cerrar como realizada con evidencias pendientes de validación.</p>
+  {% if evidencias %}
+  <div class="tablewrap">
+  <table class="td-hist">
+    <caption class="sr">Evidencias de {{ e.code }}</caption>
+    <thead><tr><th scope="col">N°</th><th scope="col">Evidencia</th><th scope="col">Subida por</th><th scope="col">Validación</th></tr></thead>
+    <tbody>
+    {% for ev in evidencias %}
+    <tr id="evidencia-{{ ev.sequence }}">
+      <td>{{ ev.sequence }}</td>
+      <td><a href="{{ ev.file.url }}" target="_blank" rel="noopener">{{ ev.file_name }}</a><br>{{ ev.description }}</td>
+      <td>{{ ev.uploaded_by_name }}<br><span class="meta">{{ ev.created_at|date:"d/m/Y H:i" }}</span></td>
+      <td>
+        <span class="badge {% if ev.review_status == 'approved' %}b-ok{% elif ev.review_status == 'pending' %}b-info{% elif ev.review_status == 'correction' %}b-warn{% else %}b-bad{% endif %}">{{ ev.get_review_status_display }}</span>
+        {% if ev.reviewed_by_id %}<br><span class="meta">{{ ev.reviewed_by_name }} · {{ ev.reviewed_at|date:"d/m/Y H:i" }}</span>{% endif %}
+        {% if ev.review_notes %}<br>{{ ev.review_notes }}{% endif %}
+        {% if ev.puede_validar %}
+        {# data-no-disable: sgr.js deshabilita el primer botón al enviar y se perdería la decisión elegida. #}
+        <form class="td-review" method="post" action="{% url 'tube_evidence_review' ev.pk %}{% if sgr_embed %}?modal=1{% endif %}" data-no-disable="1">
+          {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
+          <label class="sr" for="ev-notes-{{ ev.pk }}">Observación para el responsable</label>
+          <input class="in" id="ev-notes-{{ ev.pk }}" name="notes" maxlength="500" placeholder="Observación (obligatoria al rechazar o pedir corrección)">
+          <div class="td-inline">
+            <button class="btn primary btn-sm" type="submit" name="decision" value="approved">Aprobar</button>
+            <button class="btn soft btn-sm" type="submit" name="decision" value="correction">Pedir corrección</button>
+            <button class="btn soft btn-sm" type="submit" name="decision" value="rejected">Rechazar</button>
+          </div>
+        </form>
+        {% elif ev.review_status == 'pending' and es_verificador %}
+        <br><span class="meta">La valida otro verificador (no puedes validar lo que subiste ni un compromiso a tu cargo).</span>
+        {% endif %}
+        {% if ev.puede_quitar %}
+        <form method="post" action="{% url 'tube_evidence_delete' ev.pk %}{% if sgr_embed %}?modal=1{% endif %}" style="margin-top:6px">
+          {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
+          <button class="btn ghost btn-sm" type="submit" data-confirm="¿Quitar la evidencia {{ ev.sequence }}?" data-confirm-text="Queda registrado en el historial del compromiso.">Quitar</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="meta">Aún no hay evidencias adjuntas.</p>
+  {% endif %}
+  {% if puede_subir_evidencia %}
+  <form class="td-box" method="post" action="{% url 'tube_evidence_create' e.pk %}{% if sgr_embed %}?modal=1{% endif %}" enctype="multipart/form-data" style="margin-top:12px">
+    {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
+    <h3>Adjuntar evidencia</h3>
+    <label class="fl" for="ev-file">Archivo (PDF o imagen, máx. 5 MB)</label>
+    <input class="in" id="ev-file" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required>
+    <label class="fl" for="ev-desc">Descripción</label>
+    <input class="in" id="ev-desc" name="description" maxlength="200" minlength="5" required placeholder="Qué muestra (p. ej., poda terminada en el pasaje)">
+    <div><button class="btn soft" type="submit">Adjuntar evidencia</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if can_edit and abierta %}
 <section class="card" aria-labelledby="accTitle" style="margin-top:14px">
   <h2 id="accTitle">Acciones</h2>
   <div class="td-actions">
@@ -78,7 +153,7 @@
       <h3>Cambiar estado</h3>
       <label class="sr" for="td-status">Nuevo estado</label>
       <select class="in" id="td-status" name="status">
-        {% for valor, etiqueta in estados_editables %}<option value="{{ valor }}"{% if e.status == valor %} selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
+        {% for valor, etiqueta in estados_abiertos %}<option value="{{ valor }}"{% if e.status == valor %} selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
       </select>
       <label class="sr" for="td-status-notes">Observación</label>
       <input class="in" id="td-status-notes" name="notes" maxlength="500" placeholder="Observación (opcional)">
@@ -88,39 +163,137 @@
       {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
       <h3>Reprogramar compromiso</h3>
       <label class="sr" for="td-due">Nueva fecha</label>
-      <input class="in" id="td-due" type="date" name="due_date" min="{{ e.request_date|date:'Y-m-d' }}" required>
+      <input class="in" id="td-due" type="date" name="due_date" min="{{ hoy }}" required>
       <label class="sr" for="td-due-notes">Motivo</label>
       <input class="in" id="td-due-notes" name="notes" maxlength="500" required placeholder="Motivo (avisa al usuario)">
       <button class="btn soft" type="submit">Reprogramar</button>
     </form>
     <form method="post" action="{% url 'tube_reassign' e.pk %}{% if sgr_embed %}?modal=1{% endif %}">
       {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
-      <h3>Reasignar responsable</h3>
+      <h3>{% if e.responsible %}Reasignar responsable{% else %}Asignar responsable{% endif %}</h3>
       <label class="sr" for="td-resp">Nuevo responsable</label>
       <select class="in" id="td-resp" name="responsible" required>
         <option value="">Elige un funcionario</option>
         {% for r in responsables %}<option value="{{ r.pk }}"{% if r.pk == e.responsible_id %} disabled{% endif %}>{{ r.full_name }}</option>{% endfor %}
       </select>
       <label class="sr" for="td-resp-notes">Motivo</label>
+      {% if e.responsible %}
       <input class="in" id="td-resp-notes" name="notes" maxlength="500" required placeholder="Motivo (vacaciones, licencia, carga...)">
       <button class="btn soft" type="submit">Reasignar</button>
+      {% else %}
+      <input class="in" id="td-resp-notes" name="notes" maxlength="500" placeholder="Observación (opcional)">
+      <button class="btn soft" type="submit">Asignar</button>
+      {% endif %}
     </form>
-    {% if not e.source_task_id %}<form method="post" action="{% url 'tube_close' e.pk %}{% if sgr_embed %}?modal=1{% endif %}" enctype="multipart/form-data">
+    {% if not e.source_task_id %}
+    {% if evidencias_pendientes %}
+    <div class="td-box">
+      <h3>Cerrar como realizada</h3>
+      <p class="td-warn">Hay {{ evidencias_pendientes }} evidencia{{ evidencias_pendientes|pluralize }} pendiente{{ evidencias_pendientes|pluralize }} de validación: hay que revisarla{{ evidencias_pendientes|pluralize }} antes de cerrar.</p>
+    </div>
+    {% else %}
+    <form method="post" action="{% url 'tube_close' e.pk %}{% if sgr_embed %}?modal=1{% endif %}" enctype="multipart/form-data">
       {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
       <h3>Cerrar como realizada</h3>
       <label class="sr" for="td-photo">Foto de respaldo</label>
       <input class="in" id="td-photo" type="file" name="proof_image" accept="image/*" required>
       <label class="sr" for="td-code">Código de verificación</label>
       <input class="in" id="td-code" name="code" maxlength="8" required placeholder="Código que aparece en la foto" style="text-transform:uppercase">
+      <label class="sr" for="td-close-notes">Resultado de la gestión</label>
+      <textarea class="in" id="td-close-notes" name="notes" rows="2" maxlength="1000" placeholder="Resultado de la gestión (opcional)"></textarea>
       <button class="btn primary" type="submit">Cerrar solicitud</button>
-    </form>{% endif %}
+    </form>
+    {% endif %}
+    <form method="post" action="{% url 'tube_status' e.pk %}{% if sgr_embed %}?modal=1{% endif %}">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
+      <input type="hidden" name="status" value="not_applicable">
+      <h3>Cerrar como «No aplica»</h3>
+      <label class="sr" for="td-na-notes">Motivo</label>
+      <input class="in" id="td-na-notes" name="notes" maxlength="500" minlength="5" required placeholder="Motivo (no corresponde a la delegación, duplicada...)">
+      <button class="btn ghost" type="submit" data-confirm="¿Cerrar {{ e.code }} como «No aplica»?" data-confirm-text="Deja de contar en el % realizado. Se puede reabrir con motivo.">Cerrar como «No aplica»</button>
+    </form>
+    {% endif %}
   </div>
+
+  {% if puede_editar_datos %}
+  <details class="td-more" id="editar">
+    <summary>Editar datos del compromiso</summary>
+    <form method="post" action="{% url 'tube_edit' e.pk %}{% if sgr_embed %}?modal=1{% endif %}">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
+      <p class="help">Cada campo modificado queda en el historial con su valor anterior. El responsable, la fecha de compromiso y el estado se cambian con sus propias acciones.</p>
+      <div class="td-edit">
+        <div class="full">
+          <label class="fl" for="ed-title">Actividad / solicitud / problema <span class="req" aria-hidden="true">*</span></label>
+          <input class="in" id="ed-title" name="title" maxlength="255" required value="{{ e.title }}">
+        </div>
+        <div>
+          <label class="fl" for="ed-channel">Canal</label>
+          <select class="in" id="ed-channel" name="channel">
+            {% for valor, etiqueta in canales %}<option value="{{ valor }}"{% if e.channel == valor %} selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="fl" for="ed-origin">Interno o externo</label>
+          <select class="in" id="ed-origin" name="origin">
+            {% for valor, etiqueta in origenes %}<option value="{{ valor }}"{% if e.origin == valor %} selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="fl" for="ed-requester">Solicitante <span class="req" aria-hidden="true">*</span></label>
+          <input class="in" id="ed-requester" name="requester" maxlength="150" required value="{{ e.requester }}">
+        </div>
+        <div>
+          <label class="fl" for="ed-phone">Teléfono de contacto</label>
+          <input class="in" id="ed-phone" name="contact_phone" maxlength="20" inputmode="tel" value="{{ e.contact_phone }}">
+        </div>
+        <div>
+          <label class="fl" for="ed-territory">Territorio</label>
+          <input class="in" id="ed-territory" name="territory" maxlength="60" value="{{ e.territory }}">
+        </div>
+        <div>
+          <label class="fl" for="ed-support">Área o persona de apoyo</label>
+          <input class="in" id="ed-support" name="support_area" maxlength="100" value="{{ e.support_area }}">
+        </div>
+        <div>
+          <label class="fl" for="ed-letter">N° de carta</label>
+          <input class="in" id="ed-letter" name="letter_number" maxlength="20" value="{{ e.letter_number }}">
+        </div>
+        <div class="full" data-org-picker>
+          <label class="fl" for="ed-org">Organización solicitante (opcional)</label>
+          <input class="in" id="ed-org" type="text" autocomplete="off" placeholder="Buscar junta de vecinos u organización..." data-org-search value="{% if e.organization %}{{ e.organization.name }}{% endif %}">
+          <input type="hidden" name="organization" data-org-id value="{{ e.organization_id|default_if_none:'' }}">
+          <div class="nb-results" data-org-results hidden></div>
+          <p class="help">Para quitarla, borra el texto del buscador.</p>
+        </div>
+        <div class="full">
+          <label class="fl" for="ed-notes">Avance y observaciones</label>
+          <textarea class="in" id="ed-notes" name="notes" rows="2">{{ e.notes }}</textarea>
+        </div>
+      </div>
+      <div style="margin-top:10px"><button class="btn primary" type="submit">Guardar cambios</button></div>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if puede_reabrir %}
+<section class="card" aria-labelledby="reopenTitle" style="margin-top:14px">
+  <h2 id="reopenTitle">Reabrir compromiso</h2>
+  <form class="td-inline" method="post" action="{% url 'tube_reopen' e.pk %}{% if sgr_embed %}?modal=1{% endif %}">
+    {% csrf_token %}<input type="hidden" name="next" value="{{ volver }}">
+    <label class="sr" for="td-reopen-notes">Motivo de la reapertura</label>
+    <input class="in" id="td-reopen-notes" name="notes" maxlength="500" minlength="5" required placeholder="Motivo (trabajo incompleto, cierre por error...)" style="flex:1;min-width:240px">
+    <button class="btn soft" type="submit" data-confirm="¿Reabrir {{ e.code }}?" data-confirm-text="Vuelve a {% if e.status == 'done' %}«En proceso»{% else %}«Pendiente»{% endif %} y se avisa al responsable.">Reabrir</button>
+  </form>
+  <p class="help">{% if e.status == 'done' %}Vuelve a «En proceso»: se borra la fecha de realización y para cerrarla otra vez se pide una foto nueva.{% else %}Vuelve a «Pendiente».{% endif %} El historial conserva el cierre anterior.</p>
 </section>
 {% endif %}
 
 <section class="card" aria-labelledby="histTitle" style="margin-top:14px">
-  <h2 id="histTitle">Historial</h2>
+  <h2 id="histTitle">Historial de cambios</h2>
   {% if historial %}
+  <div class="tablewrap">
   <table class="td-hist">
     <thead><tr><th scope="col">Fecha</th><th scope="col">Cambio</th><th scope="col">Anterior → nuevo</th><th scope="col">Autor</th><th scope="col">Observación</th></tr></thead>
     <tbody>
@@ -135,6 +308,7 @@
     {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p class="meta">Sin cambios registrados (solicitud anterior al historial).</p>
   {% endif %}
@@ -154,4 +328,32 @@
     <div><button class="btn soft" type="submit">Comentar</button></div>
   </form>
 </section>
+{% endblock %}
+
+{% block scripts %}
+{% if puede_editar_datos %}<script src="{% static 'portal/js/org_picker.js' %}?v=1"></script>{% endif %}
+<script>
+(function () {
+  'use strict';
+  // Confirmación antes de quitar una evidencia, cerrar como «No aplica» o reabrir.
+  document.querySelectorAll('[data-confirm]').forEach(function (button) {
+    button.addEventListener('click', function (e) {
+      if (button.dataset.confirmed === '1' || !button.form || !button.form.checkValidity()) return;
+      e.preventDefault();
+      var title = button.dataset.confirm;
+      var text = button.dataset.confirmText || '';
+      var send = function () {
+        button.dataset.confirmed = '1';
+        if (button.form.requestSubmit) { button.form.requestSubmit(button); } else { button.form.submit(); }
+      };
+      if (!window.Swal) { if (window.confirm(title + ' ' + text)) send(); return; }
+      Swal.fire({
+        icon: 'warning', title: title, text: text, showCancelButton: true,
+        confirmButtonText: 'Sí, continuar', cancelButtonText: 'Cancelar',
+        confirmButtonColor: '#920000'
+      }).then(function (result) { if (result.isConfirmed) send(); });
+    });
+  });
+})();
+</script>
 {% endblock %}

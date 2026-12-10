@@ -3,7 +3,7 @@ from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 from .models import (
     Task, Activity, Evidence, Employee, TaskReassignment, Benefit,
-    EmployeeDayOff, EmployeeFeedback, TubeEntry,
+    EmployeeDayOff, EmployeeFeedback, TubeEntry, TubeEvidence,
 )
 
 from portal.access import AdminScopedMixin
@@ -195,3 +195,24 @@ class TubeEntryAdmin(admin.ModelAdmin):
         if obj and obj.source_task_id:
             return (*self.readonly_fields, 'title', 'due_date', 'responsible', 'status', 'completed_at', 'proof_image')
         return self.readonly_fields
+
+
+@admin.register(TubeEvidence)
+class TubeEvidenceAdmin(admin.ModelAdmin):
+    """Solo lectura: las evidencias del tubo se suben y validan en el portal."""
+
+    list_display = ('entry', 'sequence', 'description', 'review_status', 'uploaded_by', 'created_at')
+    list_filter = ('review_status', 'entry__delegation')
+    search_fields = ('description', 'entry__title')
+    list_select_related = ('entry', 'uploaded_by')
+    ordering = ('-created_at',)
+    readonly_fields = ('created_at', 'updated_at')
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

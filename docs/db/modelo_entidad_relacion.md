@@ -29,6 +29,9 @@ erDiagram
         CharField name
         DateField execution_date
         ForeignKey item FK
+        ForeignKey approved_period FK
+        ForeignKey credited_employee FK
+        DateField approved_on
         CharField status
         CharField contact_name
         CharField contact_phone
@@ -68,6 +71,8 @@ erDiagram
         ForeignKey validated_by FK
         DateTimeField validated_at
         TextField validation_notes
+        ForeignKey intake_period FK
+        ForeignKey carried_to_period FK
         BooleanField priority
         CharField priority_reason
     }
@@ -131,11 +136,33 @@ erDiagram
         FileField file
         ForeignKey registered_by FK
     }
+    asignacion_meta_funcionario {
+        BigAutoField id PK
+        DateTimeField created_at
+        DateTimeField updated_at
+        DateTimeField deleted_at
+        ForeignKey employee FK
+        ForeignKey period FK
+        ForeignKey position FK
+        ForeignKey delegation FK
+        ForeignKey item FK
+        DecimalField weight
+        DecimalField target_value
+    }
+    resultado_meta_funcionario {
+        BigAutoField id PK
+        ForeignKey snapshot FK
+        ForeignKey employee FK
+        ForeignKey delegation FK
+        CharField position_name
+        JSONField data
+    }
     evidencia {
         BigAutoField id PK
         DateTimeField created_at
         DateTimeField updated_at
         DateTimeField deleted_at
+        ForeignKey submitted_by FK
         ForeignKey activity FK
         CharField image_url
         FileField file
@@ -144,6 +171,11 @@ erDiagram
         DateTimeField validated_at
         CharField review_status
         TextField review_notes
+    }
+    cierre_resultados_metas {
+        BigAutoField id PK
+        OneToOneField period FK
+        DateTimeField closed_at
     }
     vecino {
         BigAutoField id PK
@@ -162,12 +194,24 @@ erDiagram
         DateTimeField created_at
         DateTimeField updated_at
         DateTimeField deleted_at
+        ForeignKey recipient FK
         CharField kind
         CharField title
         TextField text
         ForeignKey delegation FK
         CharField url
         ForeignKey created_by FK
+    }
+    operaciones_periodtransfer {
+        BigAutoField id PK
+        ForeignKey tube FK
+        ForeignKey attention FK
+        ForeignKey origin FK
+        ForeignKey destination FK
+        ForeignKey delegation FK
+        CharField code
+        TextField description
+        DateTimeField created_at
     }
     comentario_registro {
         BigAutoField id PK
@@ -209,6 +253,7 @@ erDiagram
         DateTimeField updated_at
         DateTimeField deleted_at
         ForeignKey delegation FK
+        OneToOneField source_task FK
         CharField channel
         CharField title
         CharField origin
@@ -225,10 +270,27 @@ erDiagram
         CharField verification_code
         FileField proof_image
         DateTimeField completed_at
+        TextField closure_notes
         ForeignKey organization FK
         BooleanField priority
         CharField priority_reason
+        ForeignKey intake_period FK
         ForeignKey carried_to_period FK
+    }
+    tubo_evidencia {
+        BigAutoField id PK
+        DateTimeField created_at
+        DateTimeField updated_at
+        DateTimeField deleted_at
+        ForeignKey entry FK
+        PositiveSmallIntegerField sequence
+        FileField file
+        CharField description
+        ForeignKey uploaded_by FK
+        CharField review_status
+        ForeignKey reviewed_by FK
+        DateTimeField reviewed_at
+        TextField review_notes
     }
     tubo_historial {
         BigAutoField id PK
@@ -344,6 +406,7 @@ erDiagram
         DateTimeField deleted_at
         CharField name
         BooleanField is_base
+        PositiveSmallIntegerField level
         PositiveSmallIntegerField order
         CharField status
     }
@@ -385,6 +448,7 @@ erDiagram
         DateTimeField created_at
         DateTimeField updated_at
         DateTimeField deleted_at
+        DateTimeField activated_at
         CharField name
         DateField start_date
         DateField end_date
@@ -448,6 +512,8 @@ erDiagram
     }
     tarea_agenda ||--o{ actividad : task
     item_proyecto ||--o{ actividad : item
+    periodo ||--o{ actividad : approved_period
+    funcionario ||--o{ actividad : credited_employee
     auth_user ||--o{ alerta_revisada : user
     vecino ||--o{ atencion : neighbor
     delegacion ||--o{ atencion : delegation
@@ -460,6 +526,8 @@ erDiagram
     integrante_organizacion ||--o{ atencion : organization_member
     funcionario ||--o{ atencion : requester_employee
     auth_user ||--o{ atencion : validated_by
+    periodo ||--o{ atencion : intake_period
+    periodo ||--o{ atencion : carried_to_period
     atencion ||--o{ gestion_atencion : attention
     auth_user ||--o{ gestion_atencion : performed_by
     funcionario ||--o{ beneficio : employee
@@ -472,11 +540,27 @@ erDiagram
     auth_user ||--o{ dia_libre_funcionario : registered_by
     funcionario ||--o{ felicitacion_reclamo : employee
     auth_user ||--o{ felicitacion_reclamo : registered_by
+    funcionario ||--o{ asignacion_meta_funcionario : employee
+    periodo ||--o{ asignacion_meta_funcionario : period
+    cargo ||--o{ asignacion_meta_funcionario : position
+    delegacion ||--o{ asignacion_meta_funcionario : delegation
+    item_proyecto ||--o{ asignacion_meta_funcionario : item
+    cierre_resultados_metas ||--o{ resultado_meta_funcionario : snapshot
+    funcionario ||--o{ resultado_meta_funcionario : employee
+    delegacion ||--o{ resultado_meta_funcionario : delegation
+    funcionario ||--o{ evidencia : submitted_by
     actividad ||--o{ evidencia : activity
     auth_user ||--o{ evidencia : validated_by
+    cierre_resultados_metas ||--|| periodo : period
     funcionario ||--o{ vecino : employee
+    auth_user ||--o{ aviso : recipient
     delegacion ||--o{ aviso : delegation
     auth_user ||--o{ aviso : created_by
+    tubo ||--o{ operaciones_periodtransfer : tube
+    atencion ||--o{ operaciones_periodtransfer : attention
+    periodo ||--o{ operaciones_periodtransfer : origin
+    periodo ||--o{ operaciones_periodtransfer : destination
+    delegacion ||--o{ operaciones_periodtransfer : delegation
     atencion ||--o{ comentario_registro : attention
     tubo ||--o{ comentario_registro : tube_entry
     auth_user ||--o{ comentario_registro : author
@@ -486,9 +570,14 @@ erDiagram
     funcionario ||--o{ derivacion_tarea : original_employee
     funcionario ||--o{ derivacion_tarea : reassigned_employee
     delegacion ||--o{ tubo : delegation
+    tubo ||--|| tarea_agenda : source_task
     funcionario ||--o{ tubo : responsible
     organizacion_comunitaria ||--o{ tubo : organization
+    periodo ||--o{ tubo : intake_period
     periodo ||--o{ tubo : carried_to_period
+    tubo ||--o{ tubo_evidencia : entry
+    auth_user ||--o{ tubo_evidencia : uploaded_by
+    auth_user ||--o{ tubo_evidencia : reviewed_by
     tubo ||--o{ tubo_historial : entry
     auth_user ||--o{ tubo_historial : changed_by
     delegacion ||--o{ cierre_semanal : delegation
@@ -546,6 +635,9 @@ Actividad.
 | name | CharField | no | no |  | Nombre de la Actividad |
 | execution_date | DateField | no | no |  | Fecha de Ejecución |
 | item | ForeignKey | si | no | item_proyecto SET_NULL | Ítem de la matriz |
+| approved_period | ForeignKey | si | no | periodo PROTECT | approved period |
+| credited_employee | ForeignKey | si | no | funcionario PROTECT | credited employee |
+| approved_on | DateField | si | no |  | approved on |
 | status | CharField | no | no |  | Estado |
 | contact_name | CharField | no | no |  | Nombre del usuario o contacto |
 | contact_phone | CharField | no | no |  | Teléfono del usuario o contacto |
@@ -597,6 +689,8 @@ Atención.
 | validated_by | ForeignKey | si | no | auth_user SET_NULL | Validada por |
 | validated_at | DateTimeField | si | no |  | Fecha de validación |
 | validation_notes | TextField | no | no |  | Observación del verificador |
+| intake_period | ForeignKey | si | no | periodo PROTECT | intake period |
+| carried_to_period | ForeignKey | si | no | periodo PROTECT | carried to period |
 | priority | BooleanField | no | no |  | Prioritaria (traspaso de trimestre) |
 | priority_reason | CharField | no | no |  | Motivo de la prioridad |
 
@@ -688,6 +782,41 @@ Felicitación o reclamo.
 | file | FileField | si | no |  | Respaldo formal (máx. 5 MB) |
 | registered_by | ForeignKey | si | no | auth_user SET_NULL | Registrado por |
 
+### asignacion_meta_funcionario (operaciones.EmployeeGoalAssignment)
+
+employee goal assignment.
+
+| Campo | Tipo | Nulo | Unico | FK y on_delete | Descripcion |
+|---|---|---|---|---|---|
+| id | BigAutoField | no | si |  | ID |
+| created_at | DateTimeField | no | no |  | Fecha de creación |
+| updated_at | DateTimeField | no | no |  | Última modificación |
+| deleted_at | DateTimeField | si | no |  | Fecha de eliminación |
+| employee | ForeignKey | no | no | funcionario PROTECT | employee |
+| period | ForeignKey | no | no | periodo PROTECT | period |
+| position | ForeignKey | no | no | cargo PROTECT | position |
+| delegation | ForeignKey | no | no | delegacion PROTECT | delegation |
+| item | ForeignKey | no | no | item_proyecto PROTECT | item |
+| weight | DecimalField | no | no |  | weight |
+| target_value | DecimalField | no | no |  | target value |
+
+Restriccion unica: uniq_period_employee_goal_item (period, employee, item).
+
+### resultado_meta_funcionario (operaciones.EmployeeGoalResult)
+
+employee goal result.
+
+| Campo | Tipo | Nulo | Unico | FK y on_delete | Descripcion |
+|---|---|---|---|---|---|
+| id | BigAutoField | no | si |  | ID |
+| snapshot | ForeignKey | no | no | cierre_resultados_metas CASCADE | snapshot |
+| employee | ForeignKey | no | no | funcionario PROTECT | employee |
+| delegation | ForeignKey | no | no | delegacion PROTECT | delegation |
+| position_name | CharField | no | no |  | position name |
+| data | JSONField | no | no |  | data |
+
+Restriccion unica: uniq_closed_goal_result (snapshot, employee).
+
 ### evidencia (operaciones.Evidence)
 
 Evidencia.
@@ -698,6 +827,7 @@ Evidencia.
 | created_at | DateTimeField | no | no |  | Fecha de creación |
 | updated_at | DateTimeField | no | no |  | Última modificación |
 | deleted_at | DateTimeField | si | no |  | Fecha de eliminación |
+| submitted_by | ForeignKey | si | no | funcionario PROTECT | submitted by |
 | activity | ForeignKey | no | no | actividad CASCADE | Actividad Respaldada |
 | image_url | CharField | no | no |  | URL de Imagen/Archivo |
 | file | FileField | si | no |  | Archivo de evidencia (máx. 5 MB) |
@@ -706,6 +836,16 @@ Evidencia.
 | validated_at | DateTimeField | si | no |  | Fecha de validación |
 | review_status | CharField | no | no |  | Resultado de la revisión |
 | review_notes | TextField | no | no |  | Observación del verificador |
+
+### cierre_resultados_metas (operaciones.GoalPeriodSnapshot)
+
+goal period snapshot.
+
+| Campo | Tipo | Nulo | Unico | FK y on_delete | Descripcion |
+|---|---|---|---|---|---|
+| id | BigAutoField | no | si |  | ID |
+| period | OneToOneField | no | si | periodo PROTECT | period |
+| closed_at | DateTimeField | no | no |  | closed at |
 
 ### vecino (operaciones.Neighbor)
 
@@ -734,6 +874,7 @@ Aviso.
 | created_at | DateTimeField | no | no |  | Fecha de creación |
 | updated_at | DateTimeField | no | no |  | Última modificación |
 | deleted_at | DateTimeField | si | no |  | Fecha de eliminación |
+| recipient | ForeignKey | si | no | auth_user CASCADE | recipient |
 | kind | CharField | no | no |  | Tipo |
 | title | CharField | no | no |  | Título |
 | text | TextField | no | no |  | Detalle |
@@ -741,6 +882,24 @@ Aviso.
 | url | CharField | no | no |  | Enlace |
 | created_by | ForeignKey | si | no | auth_user SET_NULL | Creado por |
 | read_by | M2M a auth_user (tabla aviso_read_by) | - | - | - | Leído por |
+
+### operaciones_periodtransfer (operaciones.PeriodTransfer)
+
+period transfer.
+
+| Campo | Tipo | Nulo | Unico | FK y on_delete | Descripcion |
+|---|---|---|---|---|---|
+| id | BigAutoField | no | si |  | ID |
+| tube | ForeignKey | si | no | tubo SET_NULL | tube |
+| attention | ForeignKey | si | no | atencion SET_NULL | attention |
+| origin | ForeignKey | no | no | periodo PROTECT | origin |
+| destination | ForeignKey | no | no | periodo PROTECT | destination |
+| delegation | ForeignKey | no | no | delegacion PROTECT | delegation |
+| code | CharField | no | no |  | code |
+| description | TextField | no | no |  | description |
+| created_at | DateTimeField | no | no |  | created at |
+
+Restriccion unica: unique_period_transfer_code (origin, code).
 
 ### comentario_registro (operaciones.RecordComment)
 
@@ -802,6 +961,7 @@ Solicitud del tubo.
 | updated_at | DateTimeField | no | no |  | Última modificación |
 | deleted_at | DateTimeField | si | no |  | Fecha de eliminación |
 | delegation | ForeignKey | no | no | delegacion RESTRICT | Delegación |
+| source_task | OneToOneField | si | si | tarea_agenda CASCADE | Tarea de origen |
 | channel | CharField | no | no |  | Canal |
 | title | CharField | no | no |  | Actividad / solicitud / problema |
 | origin | CharField | no | no |  | Interno o externo |
@@ -818,10 +978,34 @@ Solicitud del tubo.
 | verification_code | CharField | no | no |  | Código de verificación |
 | proof_image | FileField | si | no |  | Foto de respaldo (máx. 2 MB) |
 | completed_at | DateTimeField | si | no |  | Fecha de realización |
+| closure_notes | TextField | no | no |  | Resultado del cierre |
 | organization | ForeignKey | si | no | organizacion_comunitaria SET_NULL | Organización solicitante |
 | priority | BooleanField | no | no |  | Prioritaria (traspaso de trimestre) |
 | priority_reason | CharField | no | no |  | Motivo de la prioridad |
-| carried_to_period | ForeignKey | si | no | periodo SET_NULL | Traspasada al período |
+| intake_period | ForeignKey | si | no | periodo PROTECT | intake period |
+| carried_to_period | ForeignKey | si | no | periodo PROTECT | Traspasada al período |
+
+### tubo_evidencia (operaciones.TubeEvidence)
+
+Evidencia del tubo.
+
+| Campo | Tipo | Nulo | Unico | FK y on_delete | Descripcion |
+|---|---|---|---|---|---|
+| id | BigAutoField | no | si |  | ID |
+| created_at | DateTimeField | no | no |  | Fecha de creación |
+| updated_at | DateTimeField | no | no |  | Última modificación |
+| deleted_at | DateTimeField | si | no |  | Fecha de eliminación |
+| entry | ForeignKey | no | no | tubo CASCADE | Compromiso |
+| sequence | PositiveSmallIntegerField | no | no |  | N° de evidencia |
+| file | FileField | no | no |  | Archivo (PDF o imagen, máx. 5 MB) |
+| description | CharField | no | no |  | Descripción |
+| uploaded_by | ForeignKey | si | no | auth_user SET_NULL | Subida por |
+| review_status | CharField | no | no |  | Resultado de la validación |
+| reviewed_by | ForeignKey | si | no | auth_user SET_NULL | Validada por |
+| reviewed_at | DateTimeField | si | no |  | Fecha de validación |
+| review_notes | TextField | no | no |  | Observación del verificador |
+
+Restriccion unica: uniq_tubo_evidencia_secuencia (entry, sequence).
 
 ### tubo_historial (operaciones.TubeStatusChange)
 
@@ -989,6 +1173,7 @@ Cargo directivo.
 | deleted_at | DateTimeField | si | no |  | Fecha de eliminación |
 | name | CharField | no | no |  | Cargo directivo |
 | is_base | BooleanField | no | no |  | Cargo base |
+| level | PositiveSmallIntegerField | no | no |  | Nivel jerárquico |
 | order | PositiveSmallIntegerField | no | no |  | Orden en el organigrama |
 | status | CharField | no | no |  | Estado |
 
@@ -1050,6 +1235,7 @@ Período de Medición.
 | created_at | DateTimeField | no | no |  | Fecha de creación |
 | updated_at | DateTimeField | no | no |  | Última modificación |
 | deleted_at | DateTimeField | si | no |  | Fecha de eliminación |
+| activated_at | DateTimeField | si | no |  | activated at |
 | name | CharField | no | no |  | Nombre del Período |
 | start_date | DateField | no | no |  | Fecha Inicio |
 | end_date | DateField | no | no |  | Fecha Fin |

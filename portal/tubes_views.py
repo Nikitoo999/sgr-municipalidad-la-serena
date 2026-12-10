@@ -14,7 +14,21 @@ Agenda colectiva según la Guía (RF-016 a RF-021):
 - Reasignación con motivo (HU-15) y comentarios por solicitud (RF-035).
 - Resumen colectivo por funcionario y delegación con la exigencia del 80 %
   (RF-021, diapositiva 14 de la presentación de la matriz).
+
+Tubo de compromisos completo (reglas en ``operaciones.tube_rules``):
+
+- Asignación y reasignación de responsables, con aviso al nuevo responsable
+  y filtros "Mis compromisos" y "Sin asignar".
+- Control de estados y vencimientos: «No aplica» exige motivo, un
+  compromiso cerrado solo cambia reabriéndolo con motivo, y el tablero
+  filtra y cuenta vencidos, próximos a vencer y sin fecha.
+- Cierre con foto y código más el resultado de la gestión; no se cierra con
+  evidencias pendientes de validación.
+- Evidencias (PDF o imagen) por compromiso y su validación por un
+  verificador distinto de quien la subió y del responsable.
+- Historial de cambios completo, incluida la edición de datos campo a campo.
 """
+import os
 from collections import Counter, defaultdict
 from datetime import timedelta
 from urllib.parse import urlencode
@@ -24,7 +38,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Count, Exists, Max, OuterRef, Q
 from operaciones.models import Task, Activity, Evidence
 from django.db import transaction
 from django.http import Http404, JsonResponse
@@ -34,9 +48,12 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import TemplateView
+from PIL import Image
 
-from operaciones import rules
-from operaciones.models import Employee, RecordComment, TubeEntry, TubeStatusChange
+from operaciones import rules, tube_rules
+from operaciones.models import (
+    Employee, Notice, RecordComment, ReviewStatus, TubeEntry, TubeEvidence, TubeStatusChange,
+)
 from sgr_core.models import CommunityOrganization, Delegation
 
 from . import access
@@ -45,12 +62,13 @@ from .access import ModulePermissionMixin
 from .audit import audit
 from .modal import ModalFormMixin
 from .modules import MODULE_ICONS, MODULE_LABELS
+from .validators import ATTACHMENT_MAX_MB
 
 POR_PAGINA = 25
 #: Tarjetas por columna en el tablero (el resto se consulta en la planilla).
 POR_COLUMNA = 60
 #: Días antes del compromiso en que una solicitud se marca "próxima a vencer".
-DIAS_PROXIMO_A_VENCER = 3
+DIAS_PROXIMO_A_VENCER = tube_rules.DUE_SOON_DAYS
 #: Porcentaje de solicitudes realizadas que exige la matriz (diapositiva 14).
 UMBRAL_TUBO = 80
 #: "Realizado" solo se alcanza cerrando con foto y código de verificación.
@@ -59,6 +77,11 @@ ESTADOS_EDITABLES = [
     if valor != TubeEntry.Status.DONE
 ]
 ABIERTOS = (TubeEntry.Status.RECEIVED, TubeEntry.Status.PENDING, TubeEntry.Status.IN_PROGRESS)
+#: Estados que se eligen en los selectores rápidos: «No aplica» se cierra
+#: aparte, con motivo, y «Realizado» con foto y código.
+ESTADOS_ABIERTOS = [
+    (valor, etiqueta) for valor, etiqueta in TubeEntry.Status.choices if valor in ABIERTOS
+]
 #: Columnas del tablero, en orden: (estado, título, clase de color).
 COLUMNAS_TABLERO = (
     (TubeEntry.Status.RECEIVED, "1. Ingresados", "col-received"),
@@ -74,7 +97,9 @@ SIGUIENTE_ESTADO = {
 }
 VISTAS = ("tablero", "planilla")
 #: Largo mínimo del motivo al reprogramar o reasignar.
-MOTIVO_MIN = 5
+MOTIVO_MIN = tube_rules.REASON_MIN
+#: Filtro por responsable: valores especiales del parámetro ``resp``.
+FILTROS_RESPONSABLE = {"mios": "Mis compromisos", "sin": "Sin asignar"}
 
 
 def tubos_del_alcance(request):
@@ -166,6 +191,33 @@ def registrar_cambio(entrada, kind, user, de="", a="", notas=""):
     )
 
 
+def notificar(destinatario, titulo, texto, entrada, autor):
+    """Aviso personal en la barra superior (no se avisa a uno mismo)."""
+    if destinatario is None or destinatario.pk == getattr(autor, "pk", None):
+        return None
+    return Notice.objects.create(
+        recipient=destinatario, title=titulo[:150], text=texto, delegation=entrada.delegation,
+        url=reverse("tube_detail", args=[entrada.pk]),
+        created_by=autor if getattr(autor, "is_authenticated", False) else None,
+    )
+
+
+def resumen_evidencias(entradas):
+    """Agrega ``n_evidencias`` y ``n_por_validar`` a cada solicitud (una consulta)."""
+    entradas = list(entradas)
+    conteo = {
+        fila["entry_id"]: fila
+        for fila in TubeEvidence.alive.filter(entry_id__in=[e.pk for e in entradas])
+        .values("entry_id")
+        .annotate(total=Count("pk"), pendientes=Count("pk", filter=Q(review_status=ReviewStatus.PENDING)))
+    }
+    for entrada in entradas:
+        fila = conteo.get(entrada.pk, {})
+        entrada.n_evidencias = fila.get("total", 0)
+        entrada.n_por_validar = fila.get("pendientes", 0)
+    return entradas
+
+
 class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
     template_name = "portal/tubes.html"
     module = "achievements"
@@ -177,9 +229,12 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         canal = self.request.GET.get("canal", "")
         estado = self.request.GET.get("estado", "")
         prio = self.request.GET.get("prio", "")
+        resp = self.request.GET.get("resp", "")
+        plazo = self.request.GET.get("plazo", "")
         vista = self.request.GET.get("vista", "")
         if vista not in VISTAS:
             vista = VISTAS[0]
+        hoy = timezone.localdate()
 
         context["transfer_history"] = transfer_history(self.request, "tubes")
         base = operational_records(self.request)["tubes"]
@@ -191,6 +246,30 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             base = base.filter(priority=True)
         else:
             prio = ""
+
+        # Responsable: mis compromisos, sin asignar o un funcionario puntual.
+        role = access.get_role(self.request.user)
+        ver_filtro_resp = role is not None and role.scope != "own_records"
+        opciones_resp = []
+        if ver_filtro_resp:
+            opciones_resp = Employee.objects.filter(
+                pk__in=base.filter(responsible__isnull=False).values("responsible_id"),
+            ).select_related("user").order_by("user__first_name", "user__last_name")
+        if resp == "mios":
+            base = base.filter(responsible__user_id=self.request.user.pk)
+        elif resp == "sin":
+            base = base.filter(responsible__isnull=True)
+        elif resp.isdigit():
+            base = base.filter(responsible_id=int(resp))
+        else:
+            resp = ""
+
+        # Vencimientos: los contadores se calculan antes de filtrar por plazo.
+        plazos = tube_rules.due_counts(base, hoy)
+        if plazo in tube_rules.DUE_FILTERS:
+            base = tube_rules.filter_by_due(base, plazo, hoy)
+        else:
+            plazo = ""
 
         conteo = Counter(base.values_list("status", flat=True))
         validos = sum(n for st, n in conteo.items() if st != TubeEntry.Status.NOT_APPLICABLE)
@@ -211,14 +290,13 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             approved_activities=Count("source_task__activities", filter=approved, distinct=True),
         ).order_by("-request_date", "-pk")
 
-        hoy = timezone.localdate()
         columnas, pagina = [], None
         if vista == "tablero":
             for valor, titulo, css in COLUMNAS_TABLERO:
                 if estado and estado != valor:
                     continue
                 orden = ("-completed_at", "-pk") if valor == TubeEntry.Status.DONE else ("-priority", "due_date", "request_date", "pk")
-                tarjetas = list(qs.filter(status=valor).order_by(*orden)[:POR_COLUMNA])
+                tarjetas = resumen_evidencias(qs.filter(status=valor).order_by(*orden)[:POR_COLUMNA])
                 for tarjeta in tarjetas:
                     tarjeta.siguiente = SIGUIENTE_ESTADO.get(tarjeta.status)
                     marcar_plazos(tarjeta, hoy)
@@ -228,7 +306,8 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
                 })
         else:
             pagina = Paginator(qs, POR_PAGINA).get_page(self.request.GET.get("page"))
-            for entrada in pagina:
+            pagina.object_list = resumen_evidencias(pagina.object_list)
+            for entrada in pagina.object_list:
                 marcar_plazos(entrada, hoy)
         filas_resumen, total_resumen = resumen_por_funcionario(base, hoy)
 
@@ -241,8 +320,23 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
                 delegation_id__in=[d.pk for d in delegaciones],
             ).select_related("user", "delegation").order_by("delegation__name", "user__first_name")
 
-        filtros = {k: v for k, v in (("canal", canal), ("estado", estado), ("prio", prio)) if v}
+        filtros = {k: v for k, v in (
+            ("canal", canal), ("estado", estado), ("prio", prio), ("resp", resp), ("plazo", plazo),
+        ) if v}
         context.update({
+            "resp": resp,
+            "plazo": plazo,
+            "plazos": plazos,
+            "filtros_plazo": tube_rules.DUE_FILTERS.items(),
+            "filtros_responsable": FILTROS_RESPONSABLE.items(),
+            "ver_filtro_resp": ver_filtro_resp,
+            "opciones_resp": opciones_resp,
+            "estados_abiertos": ESTADOS_ABIERTOS,
+            "url_plazo": {
+                clave: "?" + urlencode({**{k: v for k, v in filtros.items() if k != "plazo"},
+                                        "plazo": clave, "vista": vista})
+                for clave in tube_rules.DUE_FILTERS
+            },
             "active_module": "achievements",
             "module_label": MODULE_LABELS["achievements"],
             "module_icon": MODULE_ICONS["achievements"],
@@ -339,6 +433,88 @@ class TubeCloseForm(forms.ModelForm):
         return ingresado
 
 
+#: Datos que se corrigen o completan después del ingreso. El responsable, la
+#: fecha de compromiso y el estado tienen su propia acción (con motivo); la
+#: delegación y la fecha de solicitud no cambian.
+CAMPOS_EDITABLES = (
+    "title", "channel", "origin", "requester", "contact_phone", "territory",
+    "support_area", "letter_number", "organization", "notes",
+)
+
+
+class TubeEditForm(forms.ModelForm):
+    class Meta:
+        model = TubeEntry
+        fields = list(CAMPOS_EDITABLES)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["organization"].queryset = CommunityOrganization.alive.all()
+        self.fields["organization"].required = False
+
+    def clean(self):
+        cleaned = super().clean()
+        organizacion = cleaned.get("organization")
+        if (organizacion and organizacion.delegation_id
+                and organizacion.delegation_id != self.instance.delegation_id):
+            self.add_error("organization", "La organización pertenece a otra delegación.")
+        return cleaned
+
+
+def _valor_legible(entrada, campo):
+    """Valor de un campo como se muestra en el historial."""
+    if campo == "organization":
+        return entrada.organization.name if entrada.organization_id else ""
+    if campo in ("channel", "origin"):
+        return getattr(entrada, f"get_{campo}_display")()
+    return " ".join(str(getattr(entrada, campo) or "").split())
+
+
+def _recortar(texto, largo=120):
+    return texto if len(texto) <= largo else texto[: largo - 1] + "…"
+
+
+#: Extensiones de imagen cuyo contenido se revisa con Pillow.
+EXTENSIONES_IMAGEN = (".jpg", ".jpeg", ".png", ".webp")
+
+
+class TubeEvidenceForm(forms.ModelForm):
+    """Archivo de evidencia (PDF o imagen, máx. 5 MB) con su descripción."""
+
+    class Meta:
+        model = TubeEvidence
+        fields = ["file", "description"]
+
+    def clean_description(self):
+        texto = tube_rules.clean_text(self.cleaned_data.get("description"), 200)
+        if len(texto) < tube_rules.EVIDENCE_DESCRIPTION_MIN:
+            raise forms.ValidationError("Describe qué muestra la evidencia (al menos 5 caracteres).")
+        return texto
+
+    def clean_file(self):
+        """Revisa que el contenido calce con la extensión (PDF o imagen real).
+
+        La extensión permitida y el peso los valida el modelo
+        (``validate_attachment_file``) al terminar la validación del formulario.
+        """
+        archivo = self.cleaned_data.get("file")
+        if not archivo or archivo.size > ATTACHMENT_MAX_MB * 1024 * 1024:
+            return archivo
+        extension = os.path.splitext(archivo.name or "")[1].lower()
+        try:
+            archivo.seek(0)
+            if extension == ".pdf" and not archivo.read(5).startswith(b"%PDF-"):
+                raise forms.ValidationError("El archivo no es un PDF válido.")
+            if extension in EXTENSIONES_IMAGEN:
+                try:
+                    Image.open(archivo).verify()
+                except Exception:
+                    raise forms.ValidationError("El archivo no es una imagen válida.")
+        finally:
+            archivo.seek(0)
+        return archivo
+
+
 def _errores(form):
     return "; ".join(e for lista in form.errors.values() for e in lista)
 
@@ -381,6 +557,12 @@ class TubeCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
                 entrada.save()
             registrar_cambio(entrada, TubeStatusChange.Kind.CREATED, request.user,
                              a=entrada.get_status_display(), notas=entrada.notes)
+            if entrada.responsible_id:
+                registrar_cambio(entrada, TubeStatusChange.Kind.ASSIGN, request.user,
+                                 de="Sin asignar", a=entrada.responsible.full_name,
+                                 notas="Asignada al ingresar la solicitud.")
+                notificar(entrada.responsible.user, f"Te asignaron {entrada.code}",
+                          f"{entrada.title}. Revisa el compromiso en el tubo.", entrada, request.user)
             audit(request, "create", module="achievements",
                 object_repr=f"Tubo {entrada.code}", detail=f"Ingresada por {request.user}")
             aviso = "" if entrada.has_contact else (
@@ -409,6 +591,16 @@ def locked_tube(queryset, pk):
     return get_object_or_404(queryset.select_for_update(), pk=pk)
 
 
+def locked_evidence(request, evidence_id):
+    """Bloquea el compromiso y después la evidencia (mismo orden que al adjuntar)."""
+    alcance = tubos_del_alcance(request)
+    evidencia = get_object_or_404(TubeEvidence.alive, pk=evidence_id, entry__in=alcance)
+    entrada = locked_tube(alcance, evidencia.entry_id)
+    evidencia = get_object_or_404(TubeEvidence.alive.select_for_update(), pk=evidence_id, entry=entrada)
+    evidencia.entry = entrada
+    return evidencia, entrada
+
+
 def task_activities(task_id):
     approved = Evidence.alive.filter(activity_id=OuterRef("pk"), is_validated=True)
     return Activity.alive.filter(task_id=task_id).annotate(approved=Exists(approved)).order_by("pk")
@@ -435,21 +627,49 @@ class TubeDetailView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, 
         hoy = timezone.localdate()
         marcar_plazos(entrada, hoy)
         info = access.get_access(self.request)
+        user = self.request.user
+        can_edit = info.can("achievements", "edit")
         responsables = Employee.objects.filter(
             deleted_at__isnull=True, user__is_active=True, delegation_id=entrada.delegation_id,
         ).select_related("user").order_by("user__first_name", "user__last_name")
         activities = list(task_activities(entrada.source_task_id).prefetch_related("evidences")) if entrada.source_task_id else []
+
+        # Evidencias del compromiso (las tareas de la agenda usan las de cada actividad).
+        evidencias = []
+        if not entrada.source_task_id:
+            evidencias = list(
+                entrada.evidences.filter(deleted_at__isnull=True)
+                .select_related("uploaded_by", "reviewed_by").order_by("sequence")
+            )
+            for ev in evidencias:
+                ev.puede_validar = (ev.review_status == ReviewStatus.PENDING
+                                    and tube_rules.can_review_evidence(ev, user))
+                ev.puede_quitar = not tube_rules.evidence_removal_error(ev, user, can_edit)
+        puede_editar_datos = can_edit and not tube_rules.edit_error(entrada)
         context.update({
             "activities": activities, "approved_count": sum(activity.approved for activity in activities),
-            "can_review": access.can_review_activities(self.request.user),
+            "can_review": access.can_review_activities(user),
             "active_module": "achievements",
             "module_label": MODULE_LABELS["achievements"],
             "e": entrada,
             "historial": entrada.history.select_related("changed_by"),
             "comentarios": entrada.comments.filter(deleted_at__isnull=True).select_related("author"),
             "estados_editables": ESTADOS_EDITABLES,
+            "estados_abiertos": ESTADOS_ABIERTOS,
             "responsables": responsables,
-            "can_edit": info.can("achievements", "edit"),
+            "can_edit": can_edit,
+            "abierta": tube_rules.is_open(entrada),
+            "evidencias": evidencias,
+            "evidencias_pendientes": sum(ev.review_status == ReviewStatus.PENDING for ev in evidencias),
+            "puede_subir_evidencia": not tube_rules.evidence_upload_error(entrada, user, can_edit),
+            "max_evidencias": tube_rules.MAX_EVIDENCES,
+            "es_verificador": rules.is_verifier(user),
+            "puede_reabrir": (can_edit and not entrada.source_task_id
+                              and entrada.status in tube_rules.CLOSED_STATUSES),
+            "puede_editar_datos": puede_editar_datos,
+            "canales": TubeEntry.Channel.choices,
+            "origenes": TubeEntry.Origin.choices,
+            "reprogramaciones": entrada.history.filter(kind=TubeStatusChange.Kind.RESCHEDULE).count(),
             "volver": self.request.path,
             "hoy": hoy.isoformat(),
         })
@@ -461,6 +681,8 @@ class TubeStatusView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, 
 
     Desde el tablero (arrastrar y soltar) responde JSON; desde un formulario
     redirige de vuelta con un mensaje. Queda en el historial con observación.
+    Pasar a «No aplica» es un cierre: exige motivo y queda como resultado del
+    cierre. Un compromiso cerrado no cambia de estado (se reabre con motivo).
     """
 
     module = "achievements"
@@ -470,25 +692,24 @@ class TubeStatusView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, 
     def post(self, request, entry_id):
         entrada = locked_tube(tubos_del_alcance(request), entry_id)
         nuevo = request.POST.get("status", "")
-        notas = " ".join((request.POST.get("notes") or "").split())[:500]
-        ok, texto = False, ""
-        if entrada.status == TubeEntry.Status.DONE:
-            texto = f"{entrada.code} ya está realizada."
-        elif nuevo not in dict(ESTADOS_EDITABLES):
-            texto = "Estatus no válido. Para marcar como Realizado hay que cerrar con foto y código."
-        else:
-            ok = True
+        notas = tube_rules.clean_text(request.POST.get("notes"))
+        texto = tube_rules.status_change_error(entrada, nuevo, notas)
+        ok = not texto
+        if ok:
             if entrada.status != nuevo:
                 anterior = entrada.get_status_display()
+                campos = ["status", "updated_at"]
+                kind = TubeStatusChange.Kind.STATUS
                 if entrada.source_task_id:
-                    if nuevo == TubeEntry.Status.NOT_APPLICABLE:
-                        messages.error(request, "La tarea se cierra mediante la aprobación final.")
-                        return _volver(request)
                     Task.objects.filter(pk=entrada.source_task_id).update(
                         status="En Progreso" if nuevo == "in_progress" else "Pendiente")
+                if nuevo == TubeEntry.Status.NOT_APPLICABLE:
+                    kind = TubeStatusChange.Kind.DISCARDED
+                    entrada.closure_notes = notas
+                    campos.append("closure_notes")
                 entrada.status = nuevo
-                entrada.save(update_fields=["status", "updated_at"])
-                registrar_cambio(entrada, TubeStatusChange.Kind.STATUS, request.user,
+                entrada.save(update_fields=campos)
+                registrar_cambio(entrada, kind, request.user,
                                  de=anterior, a=entrada.get_status_display(), notas=notas)
                 audit(request, "edit", module="achievements",
                     object_repr=f"Tubo {entrada.code}", detail=f"Estatus: {anterior} → {entrada.get_status_display()}")
@@ -517,20 +738,15 @@ class TubeRescheduleView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMix
     @transaction.atomic
     def post(self, request, entry_id):
         entrada = locked_tube(tubos_del_alcance(request), entry_id)
-        notas = " ".join((request.POST.get("notes") or "").split())[:500]
+        notas = tube_rules.clean_text(request.POST.get("notes"))
         campo = forms.DateField(required=True)
         try:
             nueva = campo.clean(request.POST.get("due_date"))
         except forms.ValidationError:
             nueva = None
-        if entrada.status in (TubeEntry.Status.DONE, TubeEntry.Status.NOT_APPLICABLE):
-            messages.error(request, f"{entrada.code} ya no está abierta: no se puede reprogramar.")
-        elif nueva is None:
-            messages.error(request, "Indica la nueva fecha de compromiso.")
-        elif nueva < entrada.request_date:
-            messages.error(request, "La nueva fecha no puede ser anterior a la fecha de solicitud.")
-        elif len(notas) < MOTIVO_MIN:
-            messages.error(request, "Indica el motivo de la reprogramación (y avisa al usuario).")
+        error = tube_rules.reschedule_error(entrada, nueva, notas)
+        if error:
+            messages.error(request, error)
         else:
             anterior = entrada.due_date.strftime("%d-%m-%Y") if entrada.due_date else "Sin fecha"
             Task.objects.filter(pk=entrada.source_task_id).update(due_date=nueva)
@@ -540,12 +756,19 @@ class TubeRescheduleView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMix
                              de=anterior, a=nueva.strftime("%d-%m-%Y"), notas=notas)
             audit(request, "edit", module="achievements", object_repr=f"Tubo {entrada.code}",
                   detail=f"Compromiso {anterior} → {nueva:%d-%m-%Y}: {notas}")
+            if entrada.responsible_id:
+                notificar(entrada.responsible.user, f"{entrada.code}: nuevo plazo {nueva:%d-%m-%Y}",
+                          f"Compromiso reprogramado desde {anterior}. Motivo: {notas}", entrada, request.user)
             messages.success(request, f"{entrada.code}: compromiso reprogramado al {nueva:%d-%m-%Y}.")
         return _volver(request)
 
 
 class TubeReassignView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, View):
-    """Reasigna el responsable con motivo (HU-15: continuidad operativa)."""
+    """Asigna o reasigna el responsable (HU-15: continuidad operativa).
+
+    La primera asignación no exige motivo; la reasignación sí. El nuevo
+    responsable recibe un aviso y, si había uno anterior, también se le avisa.
+    """
 
     module = "achievements"
     action = "edit"
@@ -553,7 +776,7 @@ class TubeReassignView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin
     @transaction.atomic
     def post(self, request, entry_id):
         entrada = locked_tube(tubos_del_alcance(request), entry_id)
-        notas = " ".join((request.POST.get("notes") or "").split())[:500]
+        notas = tube_rules.clean_text(request.POST.get("notes"))
         pk = request.POST.get("responsible", "")
         nuevo = None
         if pk.isdigit():
@@ -561,24 +784,29 @@ class TubeReassignView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin
                 pk=int(pk), deleted_at__isnull=True, user__is_active=True,
                 delegation_id=entrada.delegation_id,
             ).select_related("user").first()
-        if entrada.status in (TubeEntry.Status.DONE, TubeEntry.Status.NOT_APPLICABLE):
-            messages.error(request, f"{entrada.code} ya no está abierta: no se puede reasignar.")
-        elif nuevo is None:
-            messages.error(request, "Elige un funcionario activo de la misma delegación.")
-        elif nuevo.pk == entrada.responsible_id:
+        error = tube_rules.assignment_error(entrada, nuevo, notas)
+        if nuevo is not None and nuevo.pk == entrada.responsible_id and tube_rules.is_open(entrada):
             messages.info(request, f"{nuevo.full_name} ya es el responsable de {entrada.code}.")
-        elif len(notas) < MOTIVO_MIN:
-            messages.error(request, "Indica el motivo de la reasignación (vacaciones, licencia, carga...).")
+        elif error:
+            messages.error(request, error)
         else:
-            anterior = _nombre(entrada.responsible)
+            anterior_emp = entrada.responsible
+            anterior = _nombre(anterior_emp)
+            primera = anterior_emp is None
             Task.objects.filter(pk=entrada.source_task_id).update(assigned_to=nuevo)
             entrada.responsible = nuevo
             entrada.save(update_fields=["responsible", "updated_at"])
-            registrar_cambio(entrada, TubeStatusChange.Kind.REASSIGN, request.user,
-                             de=anterior, a=nuevo.full_name, notas=notas)
+            kind = TubeStatusChange.Kind.ASSIGN if primera else TubeStatusChange.Kind.REASSIGN
+            registrar_cambio(entrada, kind, request.user, de=anterior, a=nuevo.full_name, notas=notas)
             audit(request, "edit", module="achievements", object_repr=f"Tubo {entrada.code}",
-                  detail=f"Responsable {anterior} → {nuevo.full_name}: {notas}")
-            messages.success(request, f"{entrada.code}: reasignada a {nuevo.full_name}.")
+                  detail=f"Responsable {anterior} → {nuevo.full_name}" + (f": {notas}" if notas else ""))
+            notificar(nuevo.user, f"Te asignaron {entrada.code}",
+                      f"{entrada.title}." + (f" Motivo: {notas}" if notas else ""), entrada, request.user)
+            if anterior_emp is not None:
+                notificar(anterior_emp.user, f"{entrada.code} pasó a {nuevo.full_name}",
+                          f"Motivo: {notas}", entrada, request.user)
+            verbo = "asignada" if primera else "reasignada"
+            messages.success(request, f"{entrada.code}: {verbo} a {nuevo.full_name}.")
         return _volver(request)
 
 
@@ -637,22 +865,213 @@ class TubeCloseView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, V
         if entrada.status == TubeEntry.Status.DONE:
             messages.info(request, f"{entrada.code} ya está realizada.")
             return _volver(request)
+        pendientes = entrada.evidences.filter(
+            deleted_at__isnull=True, review_status=ReviewStatus.PENDING,
+        ).count()
+        error = tube_rules.closure_error(entrada, pendientes)
+        if error:
+            messages.error(request, error)
+            return _volver(request)
         anterior = entrada.get_status_display()
+        resultado = tube_rules.clean_text(request.POST.get("notes"), 1000)
         form = TubeCloseForm(request.POST, request.FILES, instance=entrada)
         if form.is_valid():
             entrada = form.save(commit=False)
             entrada.status = TubeEntry.Status.DONE
             entrada.completed_at = timezone.now()
             entrada.priority = False
+            entrada.closure_notes = resultado
             entrada.save()
             fuera = bool(entrada.due_date and timezone.localdate() > entrada.due_date)
+            notas = " ".join(texto for texto in (resultado, "Realizada fuera de plazo." if fuera else "") if texto)
             registrar_cambio(entrada, TubeStatusChange.Kind.CLOSED, request.user,
-                             de=anterior, a=entrada.get_status_display(),
-                             notas="Realizada fuera de plazo." if fuera else "")
+                             de=anterior, a=entrada.get_status_display(), notas=notas)
             audit(request, "edit", module="achievements",
                 object_repr=f"Tubo {entrada.code}", detail=f"Cerrada con foto por {request.user}")
+            if entrada.responsible_id:
+                notificar(entrada.responsible.user, f"{entrada.code} cerrada como realizada",
+                          resultado or entrada.title, entrada, request.user)
             messages.success(request, f"{entrada.code} cerrada como realizada.")
         else:
             messages.error(request, f"No se pudo cerrar {entrada.code}: {_errores(form)}")
+        return _volver(request)
+
+
+class TubeReopenView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, View):
+    """Reabre un compromiso cerrado (Realizado o «No aplica») con motivo.
+
+    Vuelve a «En proceso» si estaba realizado y a «Pendiente» si no aplicaba.
+    Se borran la fecha de realización y el resultado del cierre (el historial
+    los conserva) y se avisa al responsable.
+    """
+
+    module = "achievements"
+    action = "edit"
+
+    @transaction.atomic
+    def post(self, request, entry_id):
+        entrada = locked_tube(tubos_del_alcance(request), entry_id)
+        notas = tube_rules.clean_text(request.POST.get("notes"))
+        error = tube_rules.reopen_error(entrada, notas)
+        if error:
+            messages.error(request, error)
+            return _volver(request)
+        anterior = entrada.get_status_display()
+        entrada.status = tube_rules.REOPEN_TARGET[entrada.status]
+        entrada.completed_at = None
+        entrada.closure_notes = ""
+        entrada.save(update_fields=["status", "completed_at", "closure_notes", "updated_at"])
+        registrar_cambio(entrada, TubeStatusChange.Kind.REOPENED, request.user,
+                         de=anterior, a=entrada.get_status_display(), notas=notas)
+        audit(request, "edit", module="achievements", object_repr=f"Tubo {entrada.code}",
+              detail=f"Reabierta: {anterior} → {entrada.get_status_display()}: {notas}")
+        if entrada.responsible_id:
+            notificar(entrada.responsible.user, f"{entrada.code} fue reabierta",
+                      f"Motivo: {notas}", entrada, request.user)
+        messages.success(request, f"{entrada.code} reabierta: queda «{entrada.get_status_display()}».")
+        return _volver(request)
+
+
+class TubeEditView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, View):
+    """Corrige o completa los datos de un compromiso abierto.
+
+    Cada campo modificado queda en el historial con su valor anterior y el
+    nuevo (p. ej., el teléfono del solicitante que se agregó después).
+    """
+
+    module = "achievements"
+    action = "edit"
+
+    @transaction.atomic
+    def post(self, request, entry_id):
+        entrada = locked_tube(tubos_del_alcance(request), entry_id)
+        error = tube_rules.edit_error(entrada)
+        if error:
+            messages.error(request, error)
+            return _volver(request)
+        antes = {campo: _valor_legible(entrada, campo) for campo in CAMPOS_EDITABLES}
+        form = TubeEditForm(request.POST, instance=entrada)
+        if not form.is_valid():
+            messages.error(request, f"No se pudieron guardar los datos de {entrada.code}: {_errores(form)}")
+            return _volver(request)
+        cambios = []
+        for campo in CAMPOS_EDITABLES:
+            despues = _valor_legible(form.instance, campo)
+            if despues != antes[campo]:
+                cambios.append((str(TubeEntry._meta.get_field(campo).verbose_name), antes[campo], despues))
+        if not cambios:
+            messages.info(request, f"{entrada.code}: no hubo cambios en los datos.")
+            return _volver(request)
+        entrada = form.save()
+        detalle = "; ".join(
+            f"{etiqueta}: «{_recortar(de) or '—'}» → «{_recortar(a) or '—'}»" for etiqueta, de, a in cambios
+        )
+        registrar_cambio(entrada, TubeStatusChange.Kind.EDITED, request.user,
+                         a=", ".join(etiqueta for etiqueta, _, _ in cambios), notas=detalle)
+        audit(request, "edit", module="achievements", object_repr=f"Tubo {entrada.code}",
+              detail=f"Datos editados: {detalle}"[:1000])
+        messages.success(request, f"{entrada.code}: datos actualizados.")
+        return _volver(request)
+
+
+class TubeEvidenceCreateView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, View):
+    """Adjunta una evidencia (PDF o imagen) a un compromiso abierto.
+
+    La sube el responsable o quien edita el tubo; queda pendiente de
+    validación y el archivo se guarda con el código del compromiso
+    (``tubos/evidencias/AAAA/MM/TUB-00012_<archivo>``).
+    """
+
+    module = "achievements"
+    action = "view"
+
+    @transaction.atomic
+    def post(self, request, entry_id):
+        entrada = locked_tube(tubos_del_alcance(request), entry_id)
+        can_edit = access.get_access(request).can("achievements", "edit")
+        if not tube_rules.can_upload_evidence(entrada, request.user, can_edit):
+            raise PermissionDenied
+        error = tube_rules.evidence_upload_error(entrada, request.user, can_edit)
+        if error:
+            messages.error(request, error)
+            return _volver(request)
+        form = TubeEvidenceForm(request.POST, request.FILES)
+        if not form.is_valid():
+            messages.error(request, f"No se pudo adjuntar la evidencia: {_errores(form)}")
+            return _volver(request)
+        evidencia = form.save(commit=False)
+        evidencia.entry = entrada
+        evidencia.uploaded_by = request.user
+        ultimo = TubeEvidence.objects.filter(entry=entrada).aggregate(n=Max("sequence"))["n"] or 0
+        evidencia.sequence = ultimo + 1
+        evidencia.save()
+        registrar_cambio(entrada, TubeStatusChange.Kind.EVIDENCE, request.user,
+                         a=f"{evidencia.label} adjuntada",
+                         notas=f"{evidencia.description} ({evidencia.file_name})")
+        audit(request, "create", module="achievements", object_repr=f"Tubo {entrada.code}",
+              detail=f"{evidencia.label} adjuntada por {request.user}")
+        messages.success(request, f"{evidencia.label} adjuntada a {entrada.code}: queda pendiente de validación.")
+        return _volver(request)
+
+
+class TubeEvidenceDeleteView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, View):
+    """Quita (borrado lógico) una evidencia pendiente subida por error."""
+
+    module = "achievements"
+    action = "view"
+
+    @transaction.atomic
+    def post(self, request, evidence_id):
+        evidencia, entrada = locked_evidence(request, evidence_id)
+        can_edit = access.get_access(request).can("achievements", "edit")
+        error = tube_rules.evidence_removal_error(evidencia, request.user, can_edit)
+        if error:
+            messages.error(request, error)
+            return _volver(request)
+        evidencia.deleted_at = timezone.now()
+        evidencia.save(update_fields=["deleted_at", "updated_at"])
+        motivo = tube_rules.clean_text(request.POST.get("notes"))
+        registrar_cambio(entrada, TubeStatusChange.Kind.EVIDENCE, request.user,
+                         de=evidencia.label, a="Quitada",
+                         notas=" ".join(t for t in (evidencia.file_name + ".", motivo) if t))
+        audit(request, "delete", module="achievements", object_repr=f"Tubo {entrada.code}",
+              detail=f"{evidencia.label} quitada por {request.user}")
+        messages.success(request, f"{evidencia.label} quitada de {entrada.code}.")
+        return _volver(request)
+
+
+class TubeEvidenceReviewView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, View):
+    """Valida una evidencia: aprobar, rechazar o pedir corrección (solo POST).
+
+    Decide un verificador (Delegado o superior) que no subió la evidencia ni
+    es el responsable del compromiso (segregación de funciones). Rechazar o
+    pedir corrección exige observación, que se avisa a quien la subió.
+    """
+
+    module = "achievements"
+    action = "view"
+
+    @transaction.atomic
+    def post(self, request, evidence_id):
+        if not rules.is_verifier(request.user):
+            raise PermissionDenied
+        evidencia, entrada = locked_evidence(request, evidence_id)
+        decision = request.POST.get("decision", "")
+        notas = tube_rules.clean_text(request.POST.get("notes"))
+        error = tube_rules.evidence_review_error(evidencia, request.user, decision, notas)
+        if error:
+            messages.error(request, error)
+            return _volver(request)
+        tube_rules.apply_evidence_review(evidencia, request.user, decision, notas)
+        etiqueta = evidencia.get_review_status_display()
+        registrar_cambio(entrada, TubeStatusChange.Kind.REVIEW, request.user,
+                         de=f"{evidencia.label}: pendiente", a=etiqueta,
+                         notas=notas)
+        audit(request, "validate", module="achievements", object_repr=f"Tubo {entrada.code}",
+              detail=f"{evidencia.label}: {etiqueta} por {request.user}" + (f" · {notas}" if notas else ""))
+        resumen = f"{entrada.code} · {evidencia.label}: {etiqueta.lower()}"
+        if decision != ReviewStatus.APPROVED and evidencia.uploaded_by_id:
+            notificar(evidencia.uploaded_by, resumen, notas, entrada, request.user)
+        messages.success(request, f"{resumen}.")
         return _volver(request)
 

@@ -21,8 +21,9 @@ from .compliance_views import ComplianceView, DayOffCreateView, FeedbackCreateVi
 from .audit_views import AuditLogView
 from .notices_views import AlertReviewView, NoticesMarkReadView, NoticesView
 from .tubes_views import (
-    TubeCloseView, TubeCommentView, TubeCreateView, TubeDetailView, TubeListView,
-    TubeReassignView, TubeRescheduleView, TubeStatusView,
+    TubeCloseView, TubeCommentView, TubeCreateView, TubeDetailView, TubeEditView,
+    TubeEvidenceCreateView, TubeEvidenceDeleteView, TubeEvidenceReviewView, TubeListView,
+    TubeReassignView, TubeReopenView, TubeRescheduleView, TubeStatusView,
 )
 from .reports_views import ReportsChartsView, ReportsView
 
@@ -118,6 +119,15 @@ urlpatterns = [
     path('cumplimiento/tubos/<int:entry_id>/reprogramar/', TubeRescheduleView.as_view(), name='tube_reschedule'),
     path('cumplimiento/tubos/<int:entry_id>/reasignar/', TubeReassignView.as_view(), name='tube_reassign'),
     path('cumplimiento/tubos/<int:entry_id>/comentarios/nuevo/', TubeCommentView.as_view(), name='tube_comment'),
+    # Tubo de compromisos: reapertura, edición de datos y evidencias con validación.
+    path('cumplimiento/tubos/<int:entry_id>/reabrir/', TubeReopenView.as_view(), name='tube_reopen'),
+    path('cumplimiento/tubos/<int:entry_id>/editar/', TubeEditView.as_view(), name='tube_edit'),
+    path('cumplimiento/tubos/<int:entry_id>/evidencias/nueva/', TubeEvidenceCreateView.as_view(),
+         name='tube_evidence_create'),
+    path('cumplimiento/tubos/evidencias/<int:evidence_id>/validar/', TubeEvidenceReviewView.as_view(),
+         name='tube_evidence_review'),
+    path('cumplimiento/tubos/evidencias/<int:evidence_id>/quitar/', TubeEvidenceDeleteView.as_view(),
+         name='tube_evidence_delete'),
     path('', include('portal.crud.urls')),
     path('reportes/', ReportsView.as_view(), name='reports'),
     path('reportes/graficos/', ReportsChartsView.as_view(), name='reports_charts'),
