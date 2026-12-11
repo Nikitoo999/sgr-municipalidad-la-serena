@@ -6,20 +6,27 @@
 <meta name="theme-color" content="#920000">
 <title>SGR Móvil – Municipalidad de La Serena</title>
 <link rel="manifest" href="/movil/manifest.webmanifest">
-<link rel="stylesheet" href="/static/movil/styles.css?v=3">
+<link rel="stylesheet" href="/static/portal/css/sgr.css?v=13">
+<link rel="stylesheet" href="/static/movil/styles.css?v=4">
 </head>
 <body>
   <section id="pantalla-login" class="pantalla active">
-    <div class="login-card">
-      <div class="login-brand">
-        <img src="/static/portal/img/logo_muni.png" alt="Municipalidad de La Serena" class="login-logo">
-        <div>
-          <strong style="font-size:18px;">SGR Móvil</strong>
-          <div style="font-size:13px;opacity:.8;">Gestión de Resultados</div>
+    <header class="auth-header">
+      <div class="auth-brand">
+        <span class="brand-logo-box">
+          <img src="/static/portal/img/logo_muni.png" alt="Municipalidad de La Serena" class="brand-logo">
+        </span>
+        <div class="brand-txt">
+          <strong>Acceso y recuperación</strong>
+          <small>SGR</small>
         </div>
       </div>
-      <h2>Iniciar sesión</h2>
-      <p style="color:#5b6370;font-size:14px;margin-bottom:16px;">Accede con tu usuario o correo institucional.</p>
+    </header>
+    <main class="auth-main">
+      <div class="auth-card">
+        <p class="auth-sub">Gestión de Atención Ciudadana</p>
+        <h1 class="auth-title">Iniciar sesión</h1>
+        <p class="auth-lead">Accede con tu usuario o correo institucional.</p>
       <form id="form-login" novalidate>
         <div class="field">
           <label class="fl">Usuario o correo</label>
@@ -37,23 +44,30 @@
         <div id="login-global-err" class="err-global" hidden></div>
         <button class="btn primary block" type="submit" id="login-btn">Ingresar</button>
       </form>
-      <p style="margin-top:14px;font-size:13px;color:#5b6370;text-align:center;">
-        <a href="#" style="color:#920000;">¿Olvidaste tu contraseña?</a>
-      </p>
-    </div>
+        <p class="auth-links">
+          <a href="#">¿Olvidaste tu contraseña?</a>
+        </p>
+      </div>
+    </main>
   </section>
 
   <section id="pantalla-cambiar-clave" class="pantalla">
-    <div class="login-card">
-      <div class="login-brand">
-        <img src="/static/portal/img/logo_muni.png" alt="Municipalidad de La Serena" class="login-logo">
-        <div>
-          <strong style="font-size:18px;">SGR Móvil</strong>
-          <div style="font-size:13px;opacity:.8;">Gestión de Resultados</div>
+    <header class="auth-header">
+      <div class="auth-brand">
+        <span class="brand-logo-box">
+          <img src="/static/portal/img/logo_muni.png" alt="Municipalidad de La Serena" class="brand-logo">
+        </span>
+        <div class="brand-txt">
+          <strong>Acceso y recuperación</strong>
+          <small>SGR</small>
         </div>
       </div>
-      <h2>Cambio de contraseña</h2>
-      <p style="color:#5b6370;font-size:14px;margin-bottom:16px;">Debes cambiar tu contraseña antes de continuar.</p>
+    </header>
+    <main class="auth-main">
+      <div class="auth-card">
+        <p class="auth-sub">Seguridad de la cuenta</p>
+        <h1 class="auth-title">Cambio de contraseña</h1>
+        <p class="auth-lead">Debes cambiar tu contraseña antes de continuar.</p>
       <form id="form-cambiar-clave" novalidate>
         <div class="field">
           <label class="fl">Contraseña actual</label>
@@ -72,15 +86,19 @@
         </div>
         <div id="cc-global-err" class="err-global" hidden></div>
         <button class="btn primary block" type="submit" id="cc-btn">Cambiar contraseña</button>
-      </form>
-    </div>
+        </form>
+      </div>
+    </main>
   </section>
 
   <section id="pantalla-lista" class="pantalla">
     <header class="app-header">
       <div class="header-left">
         <button class="btn ghost" id="btn-menu" aria-label="Menú">☰</button>
-        <span class="app-title">Mis compromisos</span>
+        <span class="brand-logo-box">
+          <img src="/static/portal/img/logo_muni.png" alt="" class="brand-logo">
+        </span>
+        <span class="app-title">SGR <small>· Gestión Municipal</small></span>
       </div>
       <div class="header-right">
         <button class="btn ghost" id="btn-perfil" aria-label="Perfil">👤</button>
@@ -142,6 +160,9 @@
   <section id="pantalla-detalle" class="pantalla">
     <header class="app-header">
       <button class="btn ghost" id="btn-volver-lista" aria-label="Volver">←</button>
+      <span class="brand-logo-box">
+        <img src="/static/portal/img/logo_muni.png" alt="" class="brand-logo">
+      </span>
       <span class="app-title" id="detalle-titulo">Detalle</span>
     </header>
     <div class="contenido-detalle" id="contenido-detalle"></div>
@@ -150,6 +171,9 @@
   <section id="pantalla-evidencia" class="pantalla">
     <header class="app-header">
       <button class="btn ghost" id="btn-volver-evidencia" aria-label="Volver">←</button>
+      <span class="brand-logo-box">
+        <img src="/static/portal/img/logo_muni.png" alt="" class="brand-logo">
+      </span>
       <span class="app-title">Subir evidencia</span>
     </header>
     <div class="contenido-evidencia" id="contenido-evidencia"></div>
@@ -158,6 +182,9 @@
   <section id="pantalla-cerrar" class="pantalla">
     <header class="app-header">
       <button class="btn ghost" id="btn-volver-cerrar" aria-label="Volver">←</button>
+      <span class="brand-logo-box">
+        <img src="/static/portal/img/logo_muni.png" alt="" class="brand-logo">
+      </span>
       <span class="app-title">Cerrar compromiso</span>
     </header>
     <div class="contenido-cerrar" id="contenido-cerrar"></div>
@@ -166,6 +193,9 @@
   <section id="pantalla-perfil" class="pantalla">
     <header class="app-header">
       <button class="btn ghost" id="btn-volver-perfil" aria-label="Volver">←</button>
+      <span class="brand-logo-box">
+        <img src="/static/portal/img/logo_muni.png" alt="" class="brand-logo">
+      </span>
       <span class="app-title">Perfil</span>
     </header>
     <div class="contenido-perfil" id="contenido-perfil"></div>

@@ -16,6 +16,12 @@ class MovilPWAViewsTest(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIn("text/html", resp.get("Content-Type", ""))
 
+    def test_movil_shell_usa_estilos_del_portal(self):
+        """El shell reutiliza la hoja de estilos institucional."""
+        resp = self.client.get("/movil/")
+        contenido = resp.content.decode("utf-8")
+        self.assertIn("/static/portal/css/sgr.css", contenido)
+
     def test_movil_sw_responde_200_js(self):
         """GET /movil/sw.js devuelve 200 con application/javascript."""
         resp = self.client.get("/movil/sw.js")
@@ -52,3 +58,9 @@ class MovilPWAViewsTest(TestCase):
         contenido = resp.content.decode("utf-8")
         self.assertIn("/api/", contenido)
         self.assertIn("NUNCA", contenido.upper())
+
+    def test_sw_cachea_estilos_del_portal(self):
+        """El service worker conserva la hoja compartida en el shell."""
+        resp = self.client.get("/movil/sw.js")
+        contenido = resp.content.decode("utf-8")
+        self.assertIn("/static/portal/css/sgr.css", contenido)
