@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#920000">
+<title>SGR Móvil – Municipalidad de La Serena</title>
+<link rel="manifest" href="/movil/manifest.webmanifest">
+<link rel="stylesheet" href="/static/movil/styles.css?v=1">
+</head>
+<body>
+  <section id="pantalla-login" class="pantalla active">
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="/static/portal/img/logo_muni.png" alt="Municipalidad de La Serena" class="login-logo">
+        <div>
+          <strong style="font-size:18px;">SGR Móvil</strong>
+          <div style="font-size:13px;opacity:.8;">Gestión de Resultados</div>
+        </div>
+      </div>
+      <h2>Iniciar sesión</h2>
+      <p style="color:#5b6370;font-size:14px;margin-bottom:16px;">Accede con tu usuario o correo institucional.</p>
+      <form id="form-login" novalidate>
+        <div class="field">
+          <label class="fl">Usuario o correo</label>
+          <input class="in" type="text" name="username" id="login-username" autocomplete="username" required>
+          <div id="login-username-err" class="err"></div>
+        </div>
+        <div class="field">
+          <label class="fl">Contraseña</label>
+          <div class="pwrow">
+            <input class="in" type="password" name="password" id="login-password" autocomplete="current-password" required>
+            <button type="button" class="btn pw-toggle" id="login-toggle-pw">Mostrar</button>
+          </div>
+          <div id="login-password-err" class="err"></div>
+        </div>
+        <div id="login-global-err" class="err-global" style="display:none;"></div>
+        <button class="btn primary block" type="submit" id="login-btn">Ingresar</button>
+      </form>
+      <p style="margin-top:14px;font-size:13px;color:#5b6370;text-align:center;">
+        <a href="#" style="color:#920000;">¿Olvidaste tu contraseña?</a>
+      </p>
+    </div>
+  </section>
+
+  <section id="pantalla-cambiar-clave" class="pantalla">
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="/static/portal/img/logo_muni.png" alt="Municipalidad de La Serena" class="login-logo">
+        <div>
+          <strong style="font-size:18px;">SGR Móvil</strong>
+          <div style="font-size:13px;opacity:.8;">Gestión de Resultados</div>
+        </div>
+      </div>
+      <h2>Cambio de contraseña</h2>
+      <p style="color:#5b6370;font-size:14px;margin-bottom:16px;">Debes cambiar tu contraseña antes de continuar.</p>
+      <form id="form-cambiar-clave" novalidate>
+        <div class="field">
+          <label class="fl">Contraseña actual</label>
+          <input class="in" type="password" name="clave_actual" id="cc-clave-actual" required>
+          <div id="cc-clave-actual-err" class="err"></div>
+        </div>
+        <div class="field">
+          <label class="fl">Nueva contraseña</label>
+          <input class="in" type="password" name="nueva_clave" id="cc-nueva-clave" required>
+          <div id="cc-nueva-clave-err" class="err"></div>
+        </div>
+        <div class="field">
+          <label class="fl">Confirmar nueva contraseña</label>
+          <input class="in" type="password" name="confirmar_clave" id="cc-confirmar-clave" required>
+          <div id="cc-confirmar-clave-err" class="err"></div>
+        </div>
+        <div id="cc-global-err" class="err-global" style="display:none;"></div>
+        <button class="btn primary block" type="submit" id="cc-btn">Cambiar contraseña</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="pantalla-lista" class="pantalla">
+    <header class="app-header">
+      <div class="header-left">
+        <button class="btn ghost" id="btn-menu" aria-label="Menú">☰</button>
+        <span class="app-title">Mis compromisos</span>
+      </div>
+      <div class="header-right">
+        <button class="btn ghost" id="btn-perfil" aria-label="Perfil">👤</button>
+        <button class="btn ghost" id="btn-cerrar-sesion" aria-label="Cerrar sesión">🚪</button>
+      </div>
+    </header>
+
+    <div class="resumen">
+      <div class="tarjeta-resumen">
+        <div class="valor" id="resumen-abiertos">0</div>
+        <div class="etiqueta">Abiertos</div>
+      </div>
+      <div class="tarjeta-resumen">
+        <div class="valor" id="resumen-vencidos">0</div>
+        <div class="etiqueta">Vencidos</div>
+      </div>
+      <div class="tarjeta-resumen">
+        <div class="valor" id="resumen-por-vencer">0</div>
+        <div class="etiqueta">Por vencer</div>
+      </div>
+    </div>
+
+    <div class="filtros-busqueda">
+      <select id="filtro-estado" class="in">
+        <option value="">Todos los estados</option>
+        <option value="received">Ingresado</option>
+        <option value="pending">Pendiente</option>
+        <option value="in_progress">En proceso</option>
+        <option value="done">Realizado</option>
+      </select>
+      <label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;">
+        <input type="checkbox" id="filtro-vencidos"> Vencidos
+      </label>
+      <input type="search" id="input-busca" class="in" placeholder="Buscar por código o título...">
+    </div>
+
+    <div id="lista-vacia" class="estado-vacio" style="display:none;">
+      <div style="font-size:24px;margin-bottom:8px;">📭</div>
+      <div style="font-weight:600;">No hay compromisos</div>
+      <p style="color:#5b6370;font-size:14px;">No se encontraron compromisos con los filtros seleccionados.</p>
+    </div>
+
+    <div id="lista-compromisos" class="lista-compromisos"></div>
+    <button class="btn soft block" id="btn-cargar-mas" style="display:none;">Cargar más</button>
+  </section>
+
+  <div id="overlay-menu" class="overlay" style="display:none;"></div>
+  <div class="drawer" id="drawer-menu">
+    <div class="drawer-header">
+      <strong>SGR Móvil</strong>
+      <div style="font-size:12px;opacity:.8;" id="drawer-usuario"></div>
+    </div>
+    <nav class="drawer-nav">
+      <a class="drawer-item" href="#" id="drawer-perfil">Perfil</a>
+      <a class="drawer-item" href="#" id="drawer-cerrar-sesion">Cerrar sesión</a>
+    </nav>
+  </div>
+
+  <section id="pantalla-detalle" class="pantalla">
+    <header class="app-header">
+      <button class="btn ghost" id="btn-volver-lista" aria-label="Volver">←</button>
+      <span class="app-title" id="detalle-titulo">Detalle</span>
+    </header>
+    <div class="contenido-detalle" id="contenido-detalle"></div>
+  </section>
+
+  <section id="pantalla-evidencia" class="pantalla">
+    <header class="app-header">
+      <button class="btn ghost" id="btn-volver-evidencia" aria-label="Volver">←</button>
+      <span class="app-title">Subir evidencia</span>
+    </header>
+    <div class="contenido-evidencia" id="contenido-evidencia"></div>
+  </section>
+
+  <section id="pantalla-cerrar" class="pantalla">
+    <header class="app-header">
+      <button class="btn ghost" id="btn-volver-cerrar" aria-label="Volver">←</button>
+      <span class="app-title">Cerrar compromiso</span>
+    </header>
+    <div class="contenido-cerrar" id="contenido-cerrar"></div>
+  </section>
+
+  <section id="pantalla-perfil" class="pantalla">
+    <header class="app-header">
+      <button class="btn ghost" id="btn-volver-perfil" aria-label="Volver">←</button>
+      <span class="app-title">Perfil</span>
+    </header>
+    <div class="contenido-perfil" id="contenido-perfil"></div>
+  </section>
+
+  <div id="toast" class="toast"></div>
+  <script type="module" src="/static/movil/app.js?v=1"></script>
+</body>
+</html>
