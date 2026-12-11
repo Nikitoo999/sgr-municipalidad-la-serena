@@ -1,756 +1,1233 @@
-/* ==================== SGR Móvil – App JS (ES modules) ==================== */
+/* ==================== SGR Móvil – etapa inicial ==================== */
 
 const API_BASE = "/api/v1";
 const TOKEN_KEY = "sgr_movil_token";
+const PAGE_SIZE = 20;
+const MAX_UPLOAD_BYTES = 1.8 * 1024 * 1024;
 
-let estado = {
-  token: null,
+const estado = {
+  token: localStorage.getItem(TOKEN_KEY),
   user: null,
   compromisos: [],
   offset: 0,
-  limit: 20,
-  hasMore: true,
+  hasMore: false,
   cargando: false,
-  detalleId: null,
+  detalle: null,
   evidenciaEntryId: null,
+  evidenciaArchivo: null,
+  evidenciaPreviewUrl: null,
   cerrarEntryId: null,
+  cerrarArchivo: null,
+  cerrarPreviewUrl: null,
 };
 
-function apiHeaders() {
-  const h = { "Content-Type": "application/json" };
-  if (estado.token) {
-    h["Authorization"] = "Bearer " + estado.token;
+function apiHeaders(includeJson = true) {
+  const headers = {};
+  if (includeJson) {
+    headers["Content-Type"] = "application/json";
   }
-  return h;
+  if (estado.token) {
+    headers.Authorization = `Bearer ${estado.token}`;
+  }
+  return headers;
+}
+
+async function fetchApi(path, options = {}, includeJson = true) {
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers: {
+      ...apiHeaders(includeJson),
+      ...options.headers,
+    },
+  });
+
+  const contentType = response.headers.get("content-type") || "";
+  const data = contentType.includes("application/json")
+    ? await response.json()
+    : null;
+
+  if (
+    response.status === 401
+    && ["token_invalido", "no_autenticado"].includes(data?.code)
+  ) {
+    limpiarSesion();
+    ir("pantalla-login");
+    return { response, data: null };
+  }
+
+  return { response, data };
+}
+
+function ir(idPantalla) {
+  document.querySelectorAll(".pantalla").forEach((pantalla) => {
+    pantalla.classList.toggle("active", pantalla.id === idPantalla);
+  });
+  cerrarMenu();
 }
 
 function mostrarToast(texto) {
   const toast = document.getElementById("toast");
   toast.textContent = texto;
   toast.classList.add("mostrar");
-  setTimeout(() => toast.classList.remove("mostrar"), 3000);
+  window.clearTimeout(mostrarToast.timer);
+  mostrarToast.timer = window.setTimeout(() => {
+    toast.classList.remove("mostrar");
+  }, 3000);
 }
 
 function mostrarErrorGlobal(id, texto) {
-  const el = document.getElementById(id);
-  if (el) { el.textContent = texto; el.style.display = "block"; }
+  const elemento = document.getElementById(id);
+  elemento.textContent = texto;
+  elemento.hidden = false;
 }
 
 function ocultarErrorGlobal(id) {
-  const el = document.getElementById(id);
-  if (el) el.style.display = "none";
+  const elemento = document.getElementById(id);
+  elemento.textContent = "";
+  elemento.hidden = true;
 }
 
-function mostrarErrorCampo(idCampo, idErr, texto) {
-  const inp = document.getElementById(idCampo);
-  const err = document.getElementById(idErr);
-  if (inp) inp.setAttribute("aria-invalid", "true");
-  if (err) { err.textContent = texto; err.style.display = "block"; }
+function mostrarErrorCampo(idCampo, idError, texto) {
+  document.getElementById(idCampo).setAttribute("aria-invalid", "true");
+  const error = document.getElementById(idError);
+  error.textContent = texto;
+  error.hidden = false;
 }
 
-function ocultarErrorCampo(idCampo, idErr) {
-  const inp = document.getElementById(idCampo);
-  const err = document.getElementById(idErr);
-  if (inp) inp.removeAttribute("aria-invalid");
-  if (err) { err.textContent = ""; err.style.display = "none"; }
+function ocultarErrorCampo(idCampo, idError) {
+  document.getElementById(idCampo).removeAttribute("aria-invalid");
+  const error = document.getElementById(idError);
+  error.textContent = "";
+  error.hidden = true;
 }
 
-function ir(idPantalla) {
-  document.querySelectorAll(".pantalla").forEach((p) => p.classList.remove("active"));
-  document.getElementById(idPantalla).classList.add("active");
-  const drawer = document.getElementById("drawer-menu");
-  if (drawer) drawer.classList.remove("open");
-  const overlay = document.getElementById("overlay-menu");
-  if (overlay) overlay.style.display = "none";
+function textoErrorCampo(mensaje) {
+  return Array.isArray(mensaje) ? mensaje.join(". ") : String(mensaje);
 }
 
-async function fetchApi(path, opts = {}) {
-  const headers = { ...apiHeaders(), ...opts.headers };
-  const res = await fetch(API_BASE + path, { ...opts, headers });
-  let data = null;
-  const ct = res.headers.get("content-type") || "";
-  if (ct.includes("application/json")) {
-    data = await res.json();
+function crearElemento(etiqueta, clase, texto) {
+  const elemento = document.createElement(etiqueta);
+  if (clase) {
+    elemento.className = clase;
   }
-  if (res.status === 401) {
-    logout();
-    return null;
+  if (texto !== undefined) {
+    elemento.textContent = texto;
   }
-  return { res, data };
+  return elemento;
 }
 
-// ============================================================
-// Autenticación
-// ============================================================
+function crearCampo(etiqueta, valor) {
+  const fila = crearElemento("div", "detalle-campo");
+  const nombre = crearElemento("strong", "", `${etiqueta}:`);
+  fila.append(nombre, document.createTextNode(` ${valor ?? "—"}`));
+  return fila;
+}
 
-async function handleLogin(e) {
-  e.preventDefault();
-  const btn = document.getElementById("login-btn");
-  const usuario = document.getElementById("login-username").value.trim();
-  const clave = document.getElementById("login-password").value;
+function crearSeccion(titulo) {
+  const seccion = crearElemento("section", "detalle-seccion");
+  seccion.append(crearElemento("h3", "detalle-seccion-titulo", titulo));
+  return seccion;
+}
+
+function mostrarProgreso(id, texto) {
+  const progreso = document.getElementById(id);
+  progreso.textContent = texto;
+  progreso.hidden = false;
+}
+
+function ocultarProgreso(id) {
+  const progreso = document.getElementById(id);
+  progreso.textContent = "";
+  progreso.hidden = true;
+}
+
+function mostrarErrorEnvio(id, texto, retry) {
+  const contenedor = document.getElementById(id);
+  contenedor.replaceChildren();
+  contenedor.append(crearElemento("span", "", texto));
+  const boton = crearElemento("button", "btn soft", "Reintentar");
+  boton.type = "button";
+  boton.addEventListener("click", retry);
+  contenedor.append(boton);
+  contenedor.hidden = false;
+}
+
+function ocultarErrorEnvio(id) {
+  const contenedor = document.getElementById(id);
+  contenedor.replaceChildren();
+  contenedor.hidden = true;
+}
+
+function pintarErrores(errors, prefijo) {
+  Object.entries(errors || {}).forEach(([campo, mensaje]) => {
+    const input = document.getElementById(`${prefijo}-${campo}`);
+    const error = document.getElementById(`${prefijo}-${campo}-err`);
+    if (input) {
+      input.setAttribute("aria-invalid", "true");
+    }
+    if (error) {
+      error.textContent = textoErrorCampo(mensaje);
+      error.hidden = false;
+    }
+  });
+}
+
+function limpiarSesion() {
+  estado.token = null;
+  estado.user = null;
+  estado.compromisos = [];
+  estado.offset = 0;
+  estado.hasMore = false;
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+async function cerrarSesion() {
+  const token = estado.token;
+  limpiarSesion();
+  document.getElementById("form-login").reset();
+  ir("pantalla-login");
+
+  if (token) {
+    try {
+      await fetch(`${API_BASE}/auth/logout/`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch {
+      // El cierre local sigue siendo válido aunque falle la red.
+    }
+  }
+}
+
+function actualizarUsuario() {
+  const nombre = estado.user?.full_name || estado.user?.username || "";
+  const rol = estado.user?.role || "";
+  document.getElementById("drawer-usuario").textContent =
+    [nombre, rol].filter(Boolean).join(" · ");
+}
+
+async function handleLogin(event) {
+  event.preventDefault();
+  const boton = document.getElementById("login-btn");
+  const usuario = document.getElementById("login-username");
+  const clave = document.getElementById("login-password");
 
   ocultarErrorGlobal("login-global-err");
   ocultarErrorCampo("login-username", "login-username-err");
   ocultarErrorCampo("login-password", "login-password-err");
 
-  btn.disabled = true;
-  btn.textContent = "Ingresando...";
+  boton.disabled = true;
+  boton.textContent = "Ingresando...";
 
   try {
-    const { res, data } = await fetchApi("/auth/login/", {
+    const { response, data } = await fetchApi("/auth/login/", {
       method: "POST",
-      body: JSON.stringify({ username: usuario, password: clave }),
+      body: JSON.stringify({
+        username: usuario.value.trim(),
+        password: clave.value,
+      }),
     });
-    if (!res) return;
-    if (res.ok && data.ok) {
+
+    if (!response || !data) {
+      return;
+    }
+
+    if (response.ok && data.ok) {
       estado.token = data.token;
       estado.user = data.user;
       localStorage.setItem(TOKEN_KEY, estado.token);
-      document.getElementById("drawer-usuario").textContent =
-        (estado.user.full_name || "") + " · " + (estado.user.role || "");
+      actualizarUsuario();
+
       if (data.debe_cambiar_clave) {
         ir("pantalla-cambiar-clave");
       } else {
         ir("pantalla-lista");
-        cargarCompromisos();
+        await cargarCompromisos(true);
       }
-    } else {
-      if (data.code === "credenciales_invalidas") {
-        mostrarErrorGlobal("login-global-err", data.message || "Usuario o contraseña incorrectos.");
-      } else if (data.code === "cuenta_inactiva") {
-        mostrarErrorGlobal("login-global-err", data.message);
-      } else {
-        mostrarErrorGlobal("login-global-err", data.message || "Error al iniciar sesión.");
-      }
+      return;
     }
-  } catch (err) {
-    mostrarErrorGlobal("login-global-err", "Error de red. Verifica tu conexión.");
+
+    if (response.status === 429) {
+      mostrarErrorGlobal(
+        "login-global-err",
+        data.message || "Demasiados intentos. Espera antes de volver a ingresar.",
+      );
+    } else if (data.errors) {
+      pintarErrores(data.errors, "login");
+    } else {
+      mostrarErrorGlobal(
+        "login-global-err",
+        data.message || "No fue posible iniciar sesión.",
+      );
+    }
+  } catch {
+    mostrarErrorGlobal(
+      "login-global-err",
+      "Error de red. Verifica tu conexión e inténtalo nuevamente.",
+    );
   } finally {
-    btn.disabled = false;
-    btn.textContent = "Ingresar";
+    boton.disabled = false;
+    boton.textContent = "Ingresar";
   }
 }
 
-async function handleCambiarClave(e) {
-  e.preventDefault();
-  const btn = document.getElementById("cc-btn");
-  const claveActual = document.getElementById("cc-clave-actual").value;
-  const nuevaClave = document.getElementById("cc-nueva-clave").value;
-  const confirmar = document.getElementById("cc-confirmar-clave").value;
+async function handleCambiarClave(event) {
+  event.preventDefault();
+  const boton = document.getElementById("cc-btn");
 
   ocultarErrorGlobal("cc-global-err");
-  ["cc-clave-actual", "cc-nueva-clave", "cc-confirmar-clave"].forEach((id) =>
-    ocultarErrorCampo(id, id + "-err"),
-  );
+  ["clave_actual", "nueva_clave", "confirmar_clave"].forEach((campo) => {
+    ocultarErrorCampo(`cc-${campo}`, `cc-${campo}-err`);
+  });
 
-  btn.disabled = true;
-  btn.textContent = "Cambiando...";
+  boton.disabled = true;
+  boton.textContent = "Cambiando...";
 
   try {
-    const { res, data } = await fetchApi("/auth/cambiar-clave/", {
+    const { response, data } = await fetchApi("/auth/cambiar-clave/", {
       method: "POST",
       body: JSON.stringify({
-        clave_actual: claveActual,
-        nueva_clave: nuevaClave,
-        confirmar_clave: confirmar,
+        clave_actual: document.getElementById("cc-clave_actual").value,
+        nueva_clave: document.getElementById("cc-nueva_clave").value,
+        confirmar_clave: document.getElementById("cc-confirmar_clave").value,
       }),
     });
-    if (!res) return;
-    if (res.ok && data.ok) {
-      mostrarToast("Contraseña actualizada correctamente.");
-      ir("pantalla-lista");
-      cargarCompromisos();
-    } else {
-      if (data.errors) {
-        for (const [campo, mensaje] of Object.entries(data.errors)) {
-          const idCampo = "cc-" + campo;
-          const idErr = idCampo + "-err";
-          const el = document.getElementById(idCampo);
-          if (el && el.tagName === "INPUT") el.setAttribute("aria-invalid", "true");
-          const errEl = document.getElementById(idErr);
-          if (errEl) {
-            errEl.textContent = typeof mensaje === "string" ? mensaje : mensaje.join(". ");
-            errEl.style.display = "block";
-          }
-        }
-      } else {
-        mostrarErrorGlobal("cc-global-err", data.message || "Error al cambiar la contraseña.");
-      }
+
+    if (!response || !data) {
+      return;
     }
-  } catch (err) {
-    mostrarErrorGlobal("cc-global-err", "Error de red. Verifica tu conexión.");
+
+    if (response.ok && data.ok) {
+      document.getElementById("form-cambiar-clave").reset();
+      mostrarToast(data.message || "Contraseña actualizada.");
+      ir("pantalla-lista");
+      await cargarCompromisos(true);
+    } else if (data.errors) {
+      pintarErrores(data.errors, "cc");
+      mostrarErrorGlobal(
+        "cc-global-err",
+        data.message || "Corrige los datos indicados.",
+      );
+    } else {
+      mostrarErrorGlobal(
+        "cc-global-err",
+        data.message || "No fue posible cambiar la contraseña.",
+      );
+    }
+  } catch {
+    mostrarErrorGlobal(
+      "cc-global-err",
+      "Error de red. Verifica tu conexión e inténtalo nuevamente.",
+    );
   } finally {
-    btn.disabled = false;
-    btn.textContent = "Cambiar contraseña";
+    boton.disabled = false;
+    boton.textContent = "Cambiar contraseña";
   }
 }
 
-async function logout() {
-  estado.token = null;
-  estado.user = null;
-  localStorage.removeItem(TOKEN_KEY);
-  try {
-    await fetchApi("/auth/logout/", { method: "POST" });
-  } catch (e) {
-    // ignorar errores de red al hacer logout
+function parametrosLista(offset = 0, limit = PAGE_SIZE) {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  const estadoFiltro = document.getElementById("filtro-estado").value;
+  if (estadoFiltro) {
+    params.set("estado", estadoFiltro);
   }
-  document.getElementById("form-login").reset();
-  ir("pantalla-login");
+  if (document.getElementById("filtro-vencidos").checked) {
+    params.set("vencidos", "1");
+  }
+  const busca = document.getElementById("input-busca").value.trim();
+  if (busca) {
+    params.set("busca", busca);
+  }
+  return params;
 }
-
-// ============================================================
-// Lista de compromisos
-// ============================================================
 
 async function cargarCompromisos(reset = true) {
-  if (estado.cargando) return;
-  if (reset) {
-    estado.offset = 0;
-    estado.hasMore = true;
-    estado.compromisos = [];
-    document.getElementById("lista-compromisos").innerHTML = "";
+  if (estado.cargando) {
+    return;
   }
-  estado.cargando = true;
 
-  const params = new URLSearchParams();
-  params.append("limit", estado.limit);
-  params.append("offset", estado.offset);
-  const estadoFiltro = document.getElementById("filtro-estado").value;
-  if (estadoFiltro) params.append("estado", estadoFiltro);
-  if (document.getElementById("filtro-vencidos").checked) params.append("vencidos", "1");
-  const busca = document.getElementById("input-busca").value.trim();
-  if (busca) params.append("busca", busca);
+  if (reset) {
+    estado.compromisos = [];
+    estado.offset = 0;
+    estado.hasMore = false;
+    document.getElementById("lista-compromisos").replaceChildren();
+  }
+
+  estado.cargando = true;
+  const botonCargarMas = document.getElementById("btn-cargar-mas");
+  botonCargarMas.disabled = true;
+  botonCargarMas.textContent = "Cargando...";
 
   try {
-    const { res, data } = await fetchApi("/compromisos/?" + params);
-    if (!res) return;
-    if (res.ok && data.ok) {
-      estado.compromisos = estado.compromisos.concat(data.results || []);
-      estado.offset = data.offset || 0;
-      estado.limit = data.limit || 20;
-      estado.hasMore = data.has_more !== false;
-      renderResumen(data.results || []);
-      renderCompromisos();
-      document.getElementById("btn-cargar-mas").style.display =
-        estado.hasMore ? "block" : "none";
-      document.getElementById("lista-vacia").style.display =
-        estado.compromisos.length === 0 ? "block" : "none";
-    } else {
-      mostrarToast("Error al cargar compromisos: " + (data.message || "desconocido"), "error");
+    const params = parametrosLista(estado.offset);
+    const { response, data } = await fetchApi(`/compromisos/?${params}`);
+    if (!response || !data) {
+      return;
     }
-  } catch (err) {
-    mostrarToast("Error de red al cargar compromisos.", "error");
+
+    if (!response.ok || !data.ok) {
+      throw new Error(data.message || "No fue posible cargar los compromisos.");
+    }
+
+    const resultados = Array.isArray(data.results) ? data.results : [];
+    estado.compromisos.push(...resultados);
+    estado.offset = Number(data.offset || 0) + resultados.length;
+    estado.hasMore = Boolean(data.has_more);
+    renderCompromisos();
+    await actualizarResumen();
+  } catch (error) {
+    mostrarToast(error.message);
   } finally {
     estado.cargando = false;
+    botonCargarMas.disabled = false;
+    botonCargarMas.textContent = "Cargar más";
+    botonCargarMas.hidden = !estado.hasMore;
   }
 }
 
-function renderResumen(resultados) {
-  let abiertos = 0, vencidos = 0, porVencer = 0;
-  const hoy = new Date();
-  hoy.setHours(0, 0, 0, 0);
-  for (const c of resultados) {
-    if (c.status === "done") continue;
-    abiertos++;
-    if (c.vencida) vencidos++;
-    else if (c.proxima_a_vencer) porVencer++;
+async function actualizarResumen() {
+  let offset = 0;
+  let total = 0;
+  let abiertos = 0;
+  let vencidos = 0;
+  let porVencer = 0;
+
+  do {
+    const params = parametrosLista(offset, 100);
+    const { response, data } = await fetchApi(`/compromisos/?${params}`);
+    if (!response || !data || !response.ok || !data.ok) {
+      throw new Error(data?.message || "No fue posible cargar el resumen.");
+    }
+
+    const resultados = Array.isArray(data.results) ? data.results : [];
+    total = Number(data.total || 0);
+    for (const compromiso of resultados) {
+      if (compromiso.status !== "done" && compromiso.status !== "not_applicable") {
+        abiertos += 1;
+      }
+      if (compromiso.vencida) {
+        vencidos += 1;
+      } else if (compromiso.proxima_a_vencer) {
+        porVencer += 1;
+      }
+    }
+    offset += resultados.length;
+  } while (offset < total && offset > 0);
+
+  document.getElementById("resumen-abiertos").textContent = String(abiertos);
+  document.getElementById("resumen-vencidos").textContent = String(vencidos);
+  document.getElementById("resumen-por-vencer").textContent = String(porVencer);
+}
+
+function crearEtiquetaEstado(compromiso) {
+  const etiquetas = {
+    received: "Ingresado",
+    pending: "Pendiente",
+    in_progress: "En proceso",
+    done: "Realizado",
+    not_applicable: "No aplica",
+  };
+  const etiqueta = document.createElement("span");
+  etiqueta.className = `estado-chip estado-${compromiso.status || "received"}`;
+  etiqueta.textContent = etiquetas[compromiso.status] || compromiso.status || "Sin estado";
+  return etiqueta;
+}
+
+function crearMarca(texto, clase) {
+  const marca = document.createElement("span");
+  marca.className = `marca ${clase}`;
+  marca.textContent = texto;
+  return marca;
+}
+
+function formatearFecha(fecha) {
+  if (!fecha) {
+    return "Sin fecha";
   }
-  document.getElementById("resumen-abiertos").textContent = abiertos;
-  document.getElementById("resumen-vencidos").textContent = vencidos;
-  document.getElementById("resumen-por-vencer").textContent = porVencer;
+  const [anio, mes, dia] = fecha.split("-").map(Number);
+  return new Date(anio, mes - 1, dia).toLocaleDateString("es-CL");
 }
 
 function renderCompromisos() {
-  const cont = document.getElementById("lista-compromisos");
-  cont.innerHTML = "";
-  for (const c of estado.compromisos) {
-    const card = document.createElement("article");
-    card.className = "tarjeta-compromiso";
-    card.onclick = () => verDetalle(c.id);
+  const lista = document.getElementById("lista-compromisos");
+  const fragmento = document.createDocumentFragment();
 
-    const estadoClase = "estado-" + (c.status || "received");
-    const etiquetaEstado = {
-      received: "Ingresado", pending: "Pendiente", in_progress: "En proceso",
-      done: "Realizado", not_applicable: "No aplica",
-    }[c.status] || c.status;
+  for (const compromiso of estado.compromisos) {
+    const tarjeta = document.createElement("button");
+    tarjeta.className = "tarjeta-compromiso";
+    tarjeta.type = "button";
+    tarjeta.addEventListener("click", () => verDetalle(compromiso.id));
 
-    const marcas = [];
-    if (c.vencida) marcas.push('<span class="marca marca-vencido">Vencido</span>');
-    if (c.proxima_a_vencer) marcas.push('<span class="marca marca-por-vencer">Por vencer</span>');
+    const codigo = document.createElement("div");
+    codigo.className = "codigo";
+    codigo.textContent = compromiso.code || "Sin código";
 
-    const due = c.due_date ? new Date(c.due_date) : null;
-    const fechaCompromiso = due ? due.toLocaleDateString("es-CL") : "Sin fecha";
+    const titulo = document.createElement("div");
+    titulo.className = "titulo";
+    titulo.textContent = compromiso.title || "Sin título";
 
-    card.innerHTML = `
-      <div class="codigo">${escapeHtml(c.code)}</div>
-      <div class="titulo">${escapeHtml(c.title)}</div>
-      <div class="meta">
-        <span class="estado-chip ${estadoClase}">${etiquetaEstado}</span>
-        <span>Compromiso: ${fechaCompromiso}</span>
-        <span>Responsable: ${escapeHtml(c.responsible_name || "Sin asignar")}</span>
-      </div>
-      <div class="marcas">${marcas.join("")}</div>
-    `;
-    cont.appendChild(card);
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.append(crearEtiquetaEstado(compromiso));
+
+    const fecha = document.createElement("span");
+    fecha.textContent = `Compromiso: ${formatearFecha(compromiso.due_date)}`;
+    meta.append(fecha);
+
+    const responsable = document.createElement("span");
+    responsable.textContent = `Responsable: ${compromiso.responsible_name || "Sin asignar"}`;
+    meta.append(responsable);
+
+    const marcas = document.createElement("div");
+    marcas.className = "marcas";
+    if (compromiso.vencida) {
+      marcas.append(crearMarca("Vencido", "marca-vencido"));
+    }
+    if (compromiso.proxima_a_vencer) {
+      marcas.append(crearMarca("Por vencer", "marca-por-vencer"));
+    }
+
+    tarjeta.append(codigo, titulo, meta, marcas);
+    fragmento.append(tarjeta);
+  }
+
+  lista.replaceChildren(fragmento);
+  document.getElementById("lista-vacia").hidden = estado.compromisos.length !== 0;
+}
+
+function formatearFechaHora(fecha) {
+  if (!fecha) {
+    return "—";
+  }
+  return new Date(fecha).toLocaleString("es-CL");
+}
+
+function crearImagenEvidencia(url, descripcion) {
+  if (!url) {
+    return null;
+  }
+  const imagen = document.createElement("img");
+  imagen.className = "detalle-imagen";
+  imagen.src = url;
+  imagen.alt = descripcion;
+  imagen.loading = "lazy";
+  imagen.referrerPolicy = "no-referrer";
+  return imagen;
+}
+
+function renderDetalle(detalle) {
+  estado.detalle = detalle;
+  document.getElementById("detalle-titulo").textContent =
+    `${detalle.code || "Sin código"} – ${detalle.title || "Sin título"}`;
+
+  const contenedor = document.getElementById("contenido-detalle");
+  contenedor.replaceChildren();
+
+  const resumen = crearSeccion("Datos del compromiso");
+  resumen.append(
+    crearCampo("ID", detalle.id),
+    crearCampo("Código", detalle.code),
+    crearCampo("Título", detalle.title),
+    crearCampo("Estado", detalle.status_label || detalle.status),
+    crearCampo("Fecha de solicitud", formatearFecha(detalle.request_date)),
+    crearCampo("Fecha de compromiso", formatearFecha(detalle.due_date)),
+    crearCampo("Creado", formatearFechaHora(detalle.created_at)),
+    crearCampo("Actualizado", formatearFechaHora(detalle.updated_at)),
+    crearCampo("Realizado", formatearFechaHora(detalle.completed_at)),
+    crearCampo("Responsable", detalle.responsible_name),
+    crearCampo("Delegación", detalle.delegation_name),
+    crearCampo("Canal", detalle.channel),
+    crearCampo("Solicitante", detalle.requester),
+    crearCampo("Territorio", detalle.territory),
+    crearCampo("Área de apoyo", detalle.support_area),
+    crearCampo("Notas", detalle.notes),
+    crearCampo("Número de carta", detalle.letter_number),
+    crearCampo("Teléfono de contacto", detalle.contact_phone),
+    crearCampo("Organización", detalle.organization),
+    crearCampo("Vencido", detalle.vencida ? "Sí" : "No"),
+    crearCampo("Por vencer", detalle.proxima_a_vencer ? "Sí" : "No"),
+    crearCampo("Es tarea", detalle.es_tarea ? "Sí" : "No"),
+  );
+
+  const codigo = crearElemento("div", "codigo-verificacion");
+  codigo.append(
+    crearElemento("span", "codigo-verificacion-etiqueta", "Código de verificación"),
+    crearElemento("strong", "", detalle.verification_code || "Sin código"),
+  );
+  const advertencia = crearElemento(
+    "p",
+    "codigo-verificacion-ayuda",
+    "Escribe este código en un papel y fotografíalo junto al trabajo.",
+  );
+  resumen.append(codigo, advertencia);
+
+  if (detalle.proof_image_url) {
+    const imagen = crearImagenEvidencia(detalle.proof_image_url, "Foto de respaldo del compromiso");
+    if (imagen) {
+      resumen.append(imagen);
+    }
+  }
+  contenedor.append(resumen);
+
+  if (detalle.es_tarea) {
+    const aviso = crearElemento("div", "aviso aviso-informativo");
+    aviso.textContent =
+      "Este compromiso pertenece a una tarea. Se cierra con la aprobación final de actividades.";
+    contenedor.append(aviso);
+  }
+
+  if (!detalle.puede_cerrar) {
+    const aviso = crearElemento("div", "aviso aviso-advertencia");
+    aviso.textContent = detalle.motivo_no_cerrable || "No se puede cerrar este compromiso.";
+    contenedor.append(aviso);
+  }
+
+  const actividades = crearSeccion("Actividades");
+  if (detalle.actividades?.length) {
+    detalle.actividades.forEach((actividad) => {
+      const tarjeta = crearElemento("article", "detalle-item");
+      tarjeta.append(
+        crearElemento("h4", "", actividad.name || "Actividad sin nombre"),
+        crearCampo("Código", actividad.code),
+        crearCampo("Estado", actividad.status),
+        crearCampo("Fecha de ejecución", formatearFecha(actividad.execution_date)),
+        crearCampo("Contacto", actividad.contact_name),
+        crearCampo("Teléfono", actividad.contact_phone),
+      );
+
+      const evidencias = actividad.evidencias || [];
+      if (evidencias.length) {
+        const titulo = crearElemento("h5", "detalle-subtitulo", "Evidencias");
+        tarjeta.append(titulo);
+        evidencias.forEach((evidencia) => {
+          const item = crearElemento("div", "evidencia-item");
+          item.append(
+            crearCampo("Estado de revisión", evidencia.review_status),
+            crearCampo("Validada", evidencia.is_validated ? "Sí" : "No"),
+            crearCampo("Subida", formatearFechaHora(evidencia.created_at)),
+          );
+          const imagen = crearImagenEvidencia(
+            evidencia.file_url,
+            `Evidencia ${evidencia.id}`,
+          );
+          if (imagen) {
+            item.append(imagen);
+          }
+          tarjeta.append(item);
+        });
+      } else {
+        tarjeta.append(crearElemento("p", "detalle-vacio", "Sin evidencias."));
+      }
+      actividades.append(tarjeta);
+    });
+  } else {
+    actividades.append(crearElemento("p", "detalle-vacio", "Sin actividades."));
+  }
+  contenedor.append(actividades);
+
+  const historial = crearSeccion("Historial");
+  if (detalle.historial?.length) {
+    detalle.historial.forEach((cambio) => {
+      const item = crearElemento("article", "detalle-item");
+      item.append(
+        crearElemento("h4", "", cambio.kind_label || cambio.kind || "Cambio"),
+        crearCampo("Desde", cambio.from_value),
+        crearCampo("Hasta", cambio.to_value),
+        crearCampo("Responsable", cambio.changed_by),
+        crearCampo("Fecha", formatearFechaHora(cambio.created_at)),
+        crearCampo("Notas", cambio.notes),
+      );
+      historial.append(item);
+    });
+  } else {
+    historial.append(crearElemento("p", "detalle-vacio", "Sin historial."));
+  }
+  contenedor.append(historial);
+
+  const comentarios = crearSeccion("Comentarios");
+  if (detalle.comentarios?.length) {
+    detalle.comentarios.forEach((comentario) => {
+      const item = crearElemento("article", "detalle-item");
+      item.append(
+        crearElemento("h4", "", comentario.author || "Usuario"),
+        crearElemento("p", "", comentario.text || ""),
+        crearElemento("small", "detalle-fecha", formatearFechaHora(comentario.created_at)),
+      );
+      comentarios.append(item);
+    });
+  } else {
+    comentarios.append(crearElemento("p", "detalle-vacio", "Sin comentarios."));
+  }
+  contenedor.append(comentarios);
+
+  const acciones = crearElemento("div", "detalle-acciones");
+  if (detalle.es_tarea) {
+    const botonEvidencia = crearElemento("button", "btn primary block", "Subir evidencia");
+    botonEvidencia.type = "button";
+    botonEvidencia.addEventListener("click", () => abrirEvidencia(detalle.id));
+    acciones.append(botonEvidencia);
+  }
+  if (detalle.puede_cerrar) {
+    const botonCerrar = crearElemento("button", "btn primary block", "Cerrar compromiso");
+    botonCerrar.type = "button";
+    botonCerrar.addEventListener("click", () => abrirCerrar(detalle.id));
+    acciones.append(botonCerrar);
+  }
+  if (acciones.childElementCount) {
+    contenedor.append(acciones);
   }
 }
 
-function escapeHtml(texto) {
-  const div = document.createElement("div");
-  div.textContent = texto;
-  return div.innerHTML;
-}
-
-// ============================================================
-// Detalle de compromiso
-// ============================================================
-
 async function verDetalle(id) {
-  estado.detalleId = id;
-  const cont = document.getElementById("contenido-detalle");
-  cont.innerHTML = '<div style="padding:16px;color:var(--muted);">Cargando detalle...</div>';
+  const contenedor = document.getElementById("contenido-detalle");
+  contenedor.replaceChildren(crearElemento("p", "estado-carga", "Cargando detalle..."));
   ir("pantalla-detalle");
 
   try {
-    const { res, data } = await fetchApi("/compromisos/" + id + "/");
-    if (!res) return;
-    if (res.ok && data.ok) {
-      renderDetalle(data);
-    } else {
-      cont.innerHTML = '<div style="padding:16px;color:var(--bad);">Error al cargar el detalle.</div>';
+    const { response, data } = await fetchApi(`/compromisos/${id}/`);
+    if (!response || !data) {
+      return;
     }
-  } catch (err) {
-    cont.innerHTML = '<div style="padding:16px;color:var(--bad);">Error de red.</div>';
+    if (!response.ok || !data.ok) {
+      throw new Error(data.message || "No fue posible cargar el detalle.");
+    }
+    renderDetalle(data);
+  } catch (error) {
+    contenedor.replaceChildren(crearElemento("p", "estado-error", error.message));
   }
 }
 
-function renderDetalle(d) {
-  const cont = document.getElementById("contenido-detalle");
-  document.getElementById("detalle-titulo").textContent = d.code + " – " + escapeHtml(d.title);
-
-  const puedeCerrar = d.puede_cerrar;
-  const fechaCompromiso = d.due_date ? new Date(d.due_date).toLocaleDateString("es-CL") : "Sin fecha";
-
-  let html = `
-    <div style="padding:12px;background:#fff;border-bottom:1px solid var(--line);">
-      <div class="codigo" style="font-size:13px;">${escapeHtml(d.code)}</div>
-      <div class="titulo" style="font-size:17px;margin-top:2px;">${escapeHtml(d.title)}</div>
-      <div style="margin-top:8px;font-size:13px;color:var(--muted);">
-        ${escapeHtml(d.delegation_name || "")} · ${escapeHtml(d.responsible_name || "Sin asignar")}
-      </div>
-    </div>
-
-    <div style="padding:12px;background:#fff;">
-      <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Estado y fechas</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <span class="estado-chip estado-${d.status}" style="flex:none;">${{
-          received: "Ingresado", pending: "Pendiente", in_progress: "En proceso",
-          done: "Realizado", not_applicable: "No aplica",
-        }[d.status] || d.status}</span>
-      </div>
-      <div style="margin-top:8px;"><strong>Solicitud:</strong> ${escapeHtml(d.request_date || "—")}</div>
-      <div><strong>Compromiso:</strong> ${fechaCompromiso}</div>
-      ${d.completed_at ? '<div><strong>Realizado:</strong> ' + new Date(d.completed_at).toLocaleString("es-CL") + '</div>' : ""}
-      <div><strong>Código de verificación:</strong> <span style="font-size:18px;font-weight:800;letter-spacing:.08em;color:var(--muni);">${escapeHtml(d.verification_code)}</span></div>
-      <div style="margin-top:6px;font-size:12px;color:#666;">Escribe este código en un papel y fotógrafalo junto al trabajo.</div>
-    </div>
-  `;
-
-  if (d.es_tarea) {
-    html += `
-      <div style="padding:12px;background:var(--warn-bg);border-radius:10px;margin-top:10px;">
-        <div style="font-size:12px;font-weight:700;color:var(--warn);margin-bottom:6px;">Compromiso de tarea</div>
-        <div style="font-size:13px;">Este compromiso pertenece a una tarea. Se cierra mediante la aprobación final de actividades, no desde la app móvil.</div>
-      </div>
-    `;
-  }
-
-  if (!puedeCerrar && !d.es_tarea) {
-    html += `
-      <div style="padding:12px;background:var(--bad-bg);border-radius:10px;margin-top:10px;">
-        <div style="font-size:12px;font-weight:700;color:var(--bad);margin-bottom:6px;">No se puede cerrar</div>
-        <div style="font-size:13px;">${escapeHtml(d.motivo_no_cerrable || "Motivo no disponible.")}</div>
-      </div>
-    `;
-  }
-
-  if (d.actividades && d.actividades.length) {
-    html += `
-      <div style="padding:12px;background:#fff;border-top:1px solid var(--line);margin-top:10px;">
-        <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Actividades</div>
-    `;
-    for (const act of d.actividades) {
-      html += `
-        <div style="padding:8px 0;border-bottom:1px solid #f0f0f0;">
-          <div style="font-weight:600;font-size:14px;">${escapeHtml(act.name)}</div>
-          <div style="font-size:12px;color:var(--muted);">${act.execution_date || "—"} · ${act.status || "—"}</div>
-        </div>
-      `;
-    }
-    html += `</div>`;
-  }
-
-  if (d.historial && d.historial.length) {
-    html += `
-      <div style="padding:12px;background:#fff;border-top:1px solid var(--line);margin-top:10px;">
-        <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Historial</div>
-    `;
-    for (const h of d.historial) {
-      const fecha = h.created_at ? new Date(h.created_at).toLocaleString("es-CL") : "—";
-      html += `
-        <div style="padding:8px 0;border-bottom:1px solid #f0f0f0;">
-          <div style="font-weight:600;font-size:13px;">${escapeHtml(h.kind_label || h.kind)}</div>
-          <div style="font-size:12px;color:var(--muted);">${escapeHtml(h.from_value || "—")} → ${escapeHtml(h.to_value || "—")}</div>
-          <div style="font-size:12px;color:var(--muted);">${escapeHtml(h.changed_by || "Sistema")} · ${fecha}</div>
-          ${h.notes ? '<div style="font-size:12px;font-style:italic;color:var(--muted);">'+escapeHtml(h.notes)+'</div>' : ""}
-        </div>
-      `;
-    }
-    html += `</div>`;
-  }
-
-  if (d.comentarios && d.comentarios.length) {
-    html += `
-      <div style="padding:12px;background:#fff;border-top:1px solid var(--line);margin-top:10px;">
-        <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Comentarios</div>
-    `;
-    for (const c of d.comentarios) {
-      const fecha = c.created_at ? new Date(c.created_at).toLocaleString("es-CL") : "—";
-      html += `
-        <div style="padding:8px 0;border-bottom:1px solid #f0f0f0;">
-          <div style="font-weight:600;font-size:13px;">${escapeHtml(c.author)}</div>
-          <div style="font-size:13px;">${escapeHtml(c.text)}</div>
-          <div style="font-size:12px;color:var(--muted);">${fecha}</div>
-        </div>
-      `;
-    }
-    html += `</div>`;
-  }
-
-  if (puedeCerrar) {
-    html += `
-      <div style="padding:16px;background:#fff;border-top:1px solid var(--line);">
-        <button class="btn primary block" id="btn-cerrar-detalle" style="font-size:16px;">Cerrar compromiso con foto y código</button>
-      </div>
-    `;
-  }
-
-  cont.innerHTML = html;
-
-  if (puedeCerrar) {
-    document.getElementById("btn-cerrar-detalle").onclick = () => abrirCerrar(d.id, d.verification_code);
-  }
+function cargarCanvasImagen(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const imagen = new Image();
+    imagen.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(imagen);
+    };
+    imagen.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("No fue posible leer la imagen seleccionada."));
+    };
+    imagen.src = url;
+  });
 }
 
-function abrirCerrar(entryId, codigoVerificacion) {
-  estado.cerrarEntryId = entryId;
-  const cont = document.getElementById("contenido-cerrar");
-  cont.innerHTML = `
-    <div style="padding:16px;">
-      <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:12px;">Cerrar compromiso</div>
-      <div class="field">
-        <label class="fl">Código de verificación</label>
-        <input class="in" type="text" id="cerrar-codigo" maxlength="8" placeholder="Escribe el código de verificación">
-        <div id="cerrar-codigo-err" class="err"></div>
-      </div>
-      <div class="field">
-        <label class="fl">Foto de respaldo</label>
-        <input type="file" id="cerrar-foto" accept="image/*" capture="environment">
-        <div id="cerrar-foto-err" class="err"></div>
-      </div>
-      <div id="cerrar-global-err" class="err-global" style="display:none;"></div>
-      <button class="btn primary block" id="cerrar-btn-enviar" style="font-size:16px;">Cerrar compromiso</button>
-    </div>
-  `;
-  ir("pantalla-cerrar");
-
-  document.getElementById("cerrar-btn-enviar").onclick = async (e) => {
-    e.preventDefault();
-    const codigo = document.getElementById("cerrar-codigo").value.trim().toUpperCase();
-    const fotoInput = document.getElementById("cerrar-foto");
-    const foto = fotoInput.files[0];
-
-    ocultarErrorCampo("cerrar-codigo", "cerrar-codigo-err");
-    ocultarErrorCampo("cerrar-foto", "cerrar-foto-err");
-    ocultarErrorGlobal("cerrar-global-err");
-
-    const btn = document.getElementById("cerrar-btn-enviar");
-    btn.disabled = true;
-    btn.textContent = "Enviando...";
-
-    try {
-      const formData = new FormData();
-      formData.append("codigo", codigo);
-      formData.append("foto", foto);
-
-      const res = await fetch(API_BASE + "/compromisos/" + estado.cerrarEntryId + "/cerrar/", {
-        method: "POST",
-        headers: { "Authorization": "Bearer " + estado.token },
-        body: formData,
-      });
-      const data = await res.json();
-
-      if (res.ok && data.ok) {
-        mostrarToast(data.message || "Compromiso cerrado correctamente.");
-        ir("pantalla-lista");
-        cargarCompromisos();
+function canvasToBlob(canvas, quality) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) {
+        resolve(blob);
       } else {
-        if (data.errors) {
-          for (const [campo, mensaje] of Object.entries(data.errors)) {
-            const idCampo = "cerrar-" + campo;
-            const idErr = idCampo + "-err";
-            const errEl = document.getElementById(idErr);
-            if (errEl) {
-              errEl.textContent = typeof mensaje === "string" ? mensaje : mensaje.join(". ");
-              errEl.style.display = "block";
-            }
-          }
-        } else {
-          mostrarErrorGlobal("cerrar-global-err", data.message || "Error al cerrar.");
-        }
+        reject(new Error("No fue posible procesar la imagen."));
       }
-    } catch (err) {
-      mostrarErrorGlobal("cerrar-global-err", "Error de red. Verifica tu conexión.");
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Cerrar compromiso";
-    }
-  };
+    }, "image/jpeg", quality);
+  });
 }
 
-// ============================================================
-// Subir evidencia
-// ============================================================
+async function comprimirImagen(file) {
+  if (!["image/jpeg", "image/png"].includes(file.type)) {
+    throw new Error("Solo se permiten imágenes JPEG o PNG.");
+  }
+
+  const imagen = await cargarCanvasImagen(file);
+  const canvas = document.createElement("canvas");
+  const contexto = canvas.getContext("2d");
+  if (!contexto) {
+    throw new Error("El dispositivo no puede procesar esta imagen.");
+  }
+
+  let escala = 1;
+  let calidad = 0.8;
+  let blob;
+
+  do {
+    const ancho = Math.max(1, Math.round(imagen.naturalWidth * escala));
+    const alto = Math.max(1, Math.round(imagen.naturalHeight * escala));
+    const ladoMayor = Math.max(ancho, alto);
+    const factorLimite = Math.min(1, 1600 / ladoMayor);
+    canvas.width = Math.round(ancho * factorLimite);
+    canvas.height = Math.round(alto * factorLimite);
+    contexto.clearRect(0, 0, canvas.width, canvas.height);
+    contexto.drawImage(imagen, 0, 0, canvas.width, canvas.height);
+    blob = await canvasToBlob(canvas, calidad);
+
+    if (blob.size <= MAX_UPLOAD_BYTES) {
+      return blob;
+    }
+
+    calidad -= 0.1;
+    if (calidad < 0.1) {
+      calidad = 0.8;
+      escala *= 0.9;
+    }
+  } while (escala > 0.05);
+
+  throw new Error("No fue posible reducir la imagen por debajo de 1,8 MB.");
+}
+
+function actualizarPreview(tipo, blob) {
+  const preview = document.getElementById(`${tipo}-preview`);
+  const urlAnterior = tipo === "evidencia"
+    ? estado.evidenciaPreviewUrl
+    : estado.cerrarPreviewUrl;
+  if (urlAnterior) {
+    URL.revokeObjectURL(urlAnterior);
+  }
+
+  const url = URL.createObjectURL(blob);
+  if (tipo === "evidencia") {
+    estado.evidenciaPreviewUrl = url;
+  } else {
+    estado.cerrarPreviewUrl = url;
+  }
+
+  const imagen = document.createElement("img");
+  imagen.className = "foto-preview";
+  imagen.src = url;
+  imagen.alt = "Vista previa de la foto seleccionada";
+  preview.replaceChildren(imagen);
+}
+
+async function prepararFoto(tipo, file) {
+  const inputId = `${tipo}-foto`;
+  const errorId = `${tipo}-foto-err`;
+  const progresoId = `${tipo}-progreso`;
+  const botonId = `${tipo}-btn-enviar`;
+
+  ocultarErrorCampo(inputId, errorId);
+  ocultarErrorEnvio(`${tipo}-global-err`);
+  if (!file) {
+    return;
+  }
+
+  const boton = document.getElementById(botonId);
+  boton.disabled = true;
+  mostrarProgreso(progresoId, "Procesando foto...");
+
+  try {
+    const blob = await comprimirImagen(file);
+    if (tipo === "evidencia") {
+      estado.evidenciaArchivo = blob;
+    } else {
+      estado.cerrarArchivo = blob;
+    }
+    actualizarPreview(tipo, blob);
+    mostrarProgreso(
+      progresoId,
+      `Foto lista (${Math.ceil(blob.size / 1024)} KB).`,
+    );
+  } catch (error) {
+    mostrarErrorCampo(inputId, errorId, error.message);
+  } finally {
+    boton.disabled = false;
+  }
+}
 
 async function abrirEvidencia(entryId) {
   estado.evidenciaEntryId = entryId;
-  const cont = document.getElementById("contenido-evidencia");
-  const { res, data } = await fetchApi("/compromisos/" + entryId + "/");
-  if (!res || !res.ok || !data.ok) {
-    cont.innerHTML = '<div style="padding:16px;color:var(--bad);">Error al cargar actividades.</div>';
-    ir("pantalla-evidencia");
-    return;
-  }
-  const actividades = data.actividades || [];
-  let html = '<div style="padding:16px;">';
-  html += '<div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:12px;">Subir evidencia</div>';
-  if (actividades.length > 1) {
-    html += '<div class="field"><label class="fl">Actividad</label><select id="evidencia-actividad" class="in">';
-    for (const act of actividades) {
-      html += '<option value="' + act.id + '">' + escapeHtml(act.name) + '</option>';
-    }
-    html += '</select></div>';
-  } else if (actividades.length === 1) {
-    html += '<input type="hidden" id="evidencia-actividad" value="' + actividades[0].id + '">';
-    html += '<div style="font-size:13px;color:var(--muted);margin-bottom:8px;">Actividad: ' + escapeHtml(actividades[0].name) + '</div>';
-  } else {
-    html += '<div style="font-size:13px;color:var(--bad);">No hay actividades para subir evidencia.</div>';
-  }
-  html += `
-    <div class="field">
-      <label class="fl">Foto</label>
-      <input type="file" id="evidencia-foto" accept="image/*" capture="environment">
-      <div id="evidencia-preview" style="margin-top:8px;"></div>
-      <div id="evidencia-foto-err" class="err"></div>
-    </div>
-    <div id="evidencia-global-err" class="err-global" style="display:none;"></div>
-    <button class="btn primary block" id="evidencia-btn-enviar" style="font-size:16px;">Subir evidencia</button>
-  `;
-  html += "</div>";
-  cont.innerHTML = html;
+  estado.evidenciaArchivo = null;
+  const contenedor = document.getElementById("contenido-evidencia");
+  contenedor.replaceChildren(crearElemento("p", "estado-carga", "Cargando actividades..."));
   ir("pantalla-evidencia");
 
-  const fotoInput = document.getElementById("evidencia-foto");
-  const preview = document.getElementById("evidencia-preview");
-  fotoInput.onchange = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      mostrarErrorCampo("evidencia-foto", "evidencia-foto-err", "Selecciona una imagen válida.");
+  try {
+    const { response, data } = await fetchApi(`/compromisos/${entryId}/`);
+    if (!response || !data) {
       return;
     }
-    ocultarErrorCampo("evidencia-foto", "evidencia-foto-err");
-    const url = URL.createObjectURL(file);
-    preview.innerHTML = '<img src="' + url + '" style="max-width:100%;height:auto;border-radius:8px;border:1px solid var(--line);">';
-  };
-
-  document.getElementById("evidencia-btn-enviar").onclick = async (e) => {
-    e.preventDefault();
-    const fotoInput2 = document.getElementById("evidencia-foto");
-    const foto = fotoInput2.files[0];
-    const actividadId = document.getElementById("evidencia-actividad").value;
-
-    ocultarErrorCampo("evidencia-foto", "evidencia-foto-err");
-    ocultarErrorGlobal("evidencia-global-err");
-
-    if (!foto) {
-      mostrarErrorCampo("evidencia-foto", "evidencia-foto-err", "Selecciona una foto.");
-      return;
-    }
-    if (!foto.type.startsWith("image/")) {
-      mostrarErrorCampo("evidencia-foto", "evidencia-foto-err", "El archivo debe ser una imagen.");
-      return;
-    }
-    if (foto.size > 2 * 1024 * 1024) {
-      mostrarErrorCampo("evidencia-foto", "evidencia-foto-err", "La imagen es demasiado grande (máx. 2 MB).");
-      return;
+    if (!response.ok || !data.ok) {
+      throw new Error(data.message || "No fue posible cargar las actividades.");
     }
 
-    const btn = document.getElementById("evidencia-btn-enviar");
-    btn.disabled = true;
-    btn.textContent = "Subiendo...";
+    const actividades = data.actividades || [];
+    contenedor.replaceChildren();
+    contenedor.append(crearElemento("h2", "pantalla-titulo", "Subir evidencia"));
 
-    try {
-      const formData = new FormData();
-      formData.append("foto", foto);
-      formData.append("actividad_id", actividadId);
-
-      const res = await fetch(API_BASE + "/compromisos/" + estado.evidenciaEntryId + "/evidencia/", {
-        method: "POST",
-        headers: { "Authorization": "Bearer " + estado.token },
-        body: formData,
+    const campoActividad = crearElemento("div", "field");
+    campoActividad.append(crearElemento("label", "fl", "Actividad"));
+    const select = document.createElement("select");
+    select.id = "evidencia-actividad_id";
+    select.className = "in";
+    if (!actividades.length) {
+      select.disabled = true;
+      select.append(new Option("No hay actividades", ""));
+    } else {
+      actividades.forEach((actividad) => {
+        select.append(new Option(actividad.name, String(actividad.id)));
       });
-      const data = await res.json();
-
-      if (res.ok && data.ok) {
-        mostrarToast(data.message || "Evidencia subida correctamente.");
-        ir("pantalla-lista");
-      } else {
-        if (data.errors) {
-          for (const [campo, mensaje] of Object.entries(data.errors)) {
-            const idCampo = "evidencia-" + campo;
-            const idErr = idCampo + "-err";
-            const errEl = document.getElementById(idErr);
-            if (errEl) {
-              errEl.textContent = typeof mensaje === "string" ? mensaje : mensaje.join(". ");
-              errEl.style.display = "block";
-            }
-          }
-        } else {
-          mostrarErrorGlobal("evidencia-global-err", data.message || "Error al subir evidencia.");
-        }
-      }
-    } catch (err) {
-      mostrarErrorGlobal("evidencia-global-err", "Error de red. Verifica tu conexión.");
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Subir evidencia";
     }
-  };
+    const errorActividad = crearElemento("div", "err");
+    errorActividad.id = "evidencia-actividad_id-err";
+    errorActividad.hidden = true;
+    campoActividad.append(select, errorActividad);
+    contenedor.append(campoActividad);
 
-// ============================================================
-// Perfil
-// ============================================================
+    const campoFoto = crearElemento("div", "field");
+    campoFoto.append(crearElemento("label", "fl", "Foto"));
+    const inputFoto = document.createElement("input");
+    inputFoto.id = "evidencia-foto";
+    inputFoto.type = "file";
+    inputFoto.accept = "image/jpeg,image/png";
+    inputFoto.capture = "environment";
+    inputFoto.className = "in";
+    const errorFoto = crearElemento("div", "err");
+    errorFoto.id = "evidencia-foto-err";
+    errorFoto.hidden = true;
+    const preview = crearElemento("div", "foto-preview");
+    preview.id = "evidencia-preview";
+    campoFoto.replaceChildren(
+      campoFoto.firstChild,
+      inputFoto,
+      preview,
+      errorFoto,
+    );
+    contenedor.append(campoFoto);
 
-async function cargarPerfil() {
-  const cont = document.getElementById("contenido-perfil");
-  const { res, data } = await fetchApi("/auth/user/");
-  if (!res || !res.ok || !data.ok) {
-    cont.innerHTML = '<div style="padding:16px;color:var(--bad);">Error al cargar perfil.</div>';
-    ir("pantalla-perfil");
-    return;
+    const progreso = crearElemento("div", "estado-progreso");
+    progreso.id = "evidencia-progreso";
+    progreso.hidden = true;
+    const errorGlobal = crearElemento("div", "err-global");
+    errorGlobal.id = "evidencia-global-err";
+    errorGlobal.hidden = true;
+    const boton = crearElemento("button", "btn primary block", "Subir evidencia");
+    boton.id = "evidencia-btn-enviar";
+    boton.type = "button";
+    boton.disabled = !actividades.length;
+    contenedor.append(progreso, errorGlobal, boton);
+
+    inputFoto.addEventListener("change", () => {
+      prepararFoto("evidencia", inputFoto.files[0]);
+    });
+    boton.addEventListener("click", enviarEvidencia);
+  } catch (error) {
+    contenedor.replaceChildren(crearElemento("p", "estado-error", error.message));
   }
-  const u = data.user;
-  cont.innerHTML = `
-    <div style="padding:16px;">
-      <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:16px;">Perfil</div>
-      <div style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;">
-        <div><strong>Usuario:</strong> ${escapeHtml(u.username || "")}</div>
-        <div><strong>Correo:</strong> ${escapeHtml(u.email || "—")}</div>
-        <div><strong>Nombre:</strong> ${escapeHtml(u.full_name || "")}</div>
-        <div><strong>RUT:</strong> ${escapeHtml(u.rut || "—")}</div>
-        <div><strong>Rol:</strong> ${escapeHtml(u.role || "—")}</div>
-        <div><strong>Alcance:</strong> ${escapeHtml(u.scope || "—")}</div>
-        ${data.debe_cambiar_clave ? '<div style="margin-top:8px;color:var(--bad);font-weight:600;">Debes cambiar tu contraseña.</div>' : ""}
-      </div>
-      <div style="margin-top:16px;">
-        <button class="btn block" id="btn-cerrar-sesion-perfil" style="color:var(--bad);background:transparent;border:1px solid var(--bad);font-weight:600;">Cerrar sesión</button>
-      </div>
-    </div>
-  `;
-  ir("pantalla-perfil");
-  document.getElementById("btn-cerrar-sesion-perfil").onclick = logout;
 }
 
-// ============================================================
-// Inicialización
-// ============================================================
+async function enviarEvidencia() {
+  const boton = document.getElementById("evidencia-btn-enviar");
+  const actividadId = document.getElementById("evidencia-actividad_id").value;
+  ocultarErrorCampo("evidencia-actividad_id", "evidencia-actividad_id-err");
+  ocultarErrorCampo("evidencia-foto", "evidencia-foto-err");
+  ocultarErrorEnvio("evidencia-global-err");
+
+  if (!actividadId) {
+    mostrarErrorCampo(
+      "evidencia-actividad_id",
+      "evidencia-actividad_id-err",
+      "Selecciona una actividad.",
+    );
+    return;
+  }
+  if (!estado.evidenciaArchivo) {
+    mostrarErrorCampo(
+      "evidencia-foto",
+      "evidencia-foto-err",
+      "Selecciona una foto.",
+    );
+    return;
+  }
+
+  boton.disabled = true;
+  mostrarProgreso("evidencia-progreso", "Subiendo evidencia...");
+
+  try {
+    const formData = new FormData();
+    formData.append("foto", estado.evidenciaArchivo, "evidencia.jpg");
+    formData.append("actividad_id", actividadId);
+    const { response, data } = await fetchApi(
+      `/compromisos/${estado.evidenciaEntryId}/evidencia/`,
+      { method: "POST", body: formData },
+      false,
+    );
+    if (!response || !data) {
+      return;
+    }
+    if (!response.ok || !data.ok) {
+      if (data.errors) {
+        pintarErrores(data.errors, "evidencia");
+      }
+      throw new Error(data.message || "No fue posible subir la evidencia.");
+    }
+
+    mostrarToast(data.message || "Evidencia subida.");
+    estado.evidenciaArchivo = null;
+    ir("pantalla-lista");
+    await cargarCompromisos(true);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      mostrarErrorEnvio(
+        "evidencia-global-err",
+        "Error de red. La foto se conservó.",
+        enviarEvidencia,
+      );
+    } else {
+      mostrarErrorGlobal("evidencia-global-err", error.message);
+    }
+  } finally {
+    boton.disabled = false;
+    ocultarProgreso("evidencia-progreso");
+  }
+}
+
+function abrirCerrar(entryId) {
+  estado.cerrarEntryId = entryId;
+  estado.cerrarArchivo = null;
+  const contenedor = document.getElementById("contenido-cerrar");
+  contenedor.replaceChildren();
+  contenedor.append(crearElemento("h2", "pantalla-titulo", "Cerrar compromiso"));
+
+  const campoCodigo = crearElemento("div", "field");
+  campoCodigo.append(crearElemento("label", "fl", "Código de verificación"));
+  const codigo = document.createElement("input");
+  codigo.id = "cerrar-codigo";
+  codigo.className = "in";
+  codigo.type = "text";
+  codigo.maxLength = 6;
+  codigo.autocomplete = "off";
+  codigo.autocapitalize = "characters";
+  const errorCodigo = crearElemento("div", "err");
+  errorCodigo.id = "cerrar-codigo-err";
+  errorCodigo.hidden = true;
+  campoCodigo.append(codigo, errorCodigo);
+
+  const campoFoto = crearElemento("div", "field");
+  campoFoto.append(crearElemento("label", "fl", "Foto de respaldo"));
+  const foto = document.createElement("input");
+  foto.id = "cerrar-foto";
+  foto.type = "file";
+  foto.accept = "image/jpeg,image/png";
+  foto.capture = "environment";
+  foto.className = "in";
+  const preview = crearElemento("div", "foto-preview");
+  preview.id = "cerrar-preview";
+  const errorFoto = crearElemento("div", "err");
+  errorFoto.id = "cerrar-foto-err";
+  errorFoto.hidden = true;
+  campoFoto.append(foto, preview, errorFoto);
+
+  const progreso = crearElemento("div", "estado-progreso");
+  progreso.id = "cerrar-progreso";
+  progreso.hidden = true;
+  const errorGlobal = crearElemento("div", "err-global");
+  errorGlobal.id = "cerrar-global-err";
+  errorGlobal.hidden = true;
+  const boton = crearElemento("button", "btn primary block", "Cerrar compromiso");
+  boton.id = "cerrar-btn-enviar";
+  boton.type = "button";
+
+  contenedor.append(campoCodigo, campoFoto, progreso, errorGlobal, boton);
+  foto.addEventListener("change", () => prepararFoto("cerrar", foto.files[0]));
+  boton.addEventListener("click", enviarCierre);
+  ir("pantalla-cerrar");
+}
+
+async function enviarCierre() {
+  const boton = document.getElementById("cerrar-btn-enviar");
+  const codigo = document.getElementById("cerrar-codigo").value.trim().toUpperCase();
+  ocultarErrorCampo("cerrar-codigo", "cerrar-codigo-err");
+  ocultarErrorCampo("cerrar-foto", "cerrar-foto-err");
+  ocultarErrorEnvio("cerrar-global-err");
+
+  if (!codigo) {
+    mostrarErrorCampo(
+      "cerrar-codigo",
+      "cerrar-codigo-err",
+      "Ingresa el código de verificación.",
+    );
+    return;
+  }
+  if (!estado.cerrarArchivo) {
+    mostrarErrorCampo(
+      "cerrar-foto",
+      "cerrar-foto-err",
+      "Selecciona una foto.",
+    );
+    return;
+  }
+
+  boton.disabled = true;
+  mostrarProgreso("cerrar-progreso", "Cerrando compromiso...");
+
+  try {
+    const formData = new FormData();
+    formData.append("codigo", codigo);
+    formData.append("foto", estado.cerrarArchivo, "cierre.jpg");
+    const { response, data } = await fetchApi(
+      `/compromisos/${estado.cerrarEntryId}/cerrar/`,
+      { method: "POST", body: formData },
+      false,
+    );
+    if (!response || !data) {
+      return;
+    }
+    if (!response.ok || !data.ok) {
+      if (data.errors) {
+        pintarErrores(data.errors, "cerrar");
+      }
+      throw new Error(data.message || "No fue posible cerrar el compromiso.");
+    }
+
+    mostrarToast(data.message || "Compromiso cerrado.");
+    estado.cerrarArchivo = null;
+    ir("pantalla-lista");
+    await cargarCompromisos(true);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      mostrarErrorEnvio(
+        "cerrar-global-err",
+        "Error de red. La foto se conservó.",
+        enviarCierre,
+      );
+    } else {
+      mostrarErrorGlobal("cerrar-global-err", error.message);
+    }
+  } finally {
+    boton.disabled = false;
+    ocultarProgreso("cerrar-progreso");
+  }
+}
+
+async function cargarPerfil() {
+  const contenedor = document.getElementById("contenido-perfil");
+  contenedor.replaceChildren(crearElemento("p", "estado-carga", "Cargando perfil..."));
+  ir("pantalla-perfil");
+
+  try {
+    const { response, data } = await fetchApi("/auth/user/");
+    if (!response || !data) {
+      return;
+    }
+    if (!response.ok || !data.ok) {
+      throw new Error(data.message || "No fue posible cargar el perfil.");
+    }
+
+    const usuario = data.user;
+    contenedor.replaceChildren();
+    const tarjeta = crearElemento("section", "perfil-card");
+    tarjeta.append(
+      crearElemento("h2", "pantalla-titulo", "Perfil"),
+      crearCampo("Usuario", usuario.username),
+      crearCampo("Correo", usuario.email),
+      crearCampo("Nombre", usuario.full_name),
+      crearCampo("RUT", usuario.rut),
+      crearCampo("Rol", usuario.role),
+      crearCampo("Alcance", usuario.scope),
+    );
+    const boton = crearElemento("button", "btn danger block", "Cerrar sesión");
+    boton.type = "button";
+    boton.addEventListener("click", cerrarSesion);
+    tarjeta.append(boton);
+    contenedor.append(tarjeta);
+  } catch (error) {
+    contenedor.replaceChildren(crearElemento("p", "estado-error", error.message));
+  }
+}
+
+function cerrarMenu() {
+  document.getElementById("drawer-menu").classList.remove("open");
+  document.getElementById("overlay-menu").hidden = true;
+}
+
+async function inicializarSesion() {
+  if (!estado.token) {
+    ir("pantalla-login");
+    return;
+  }
+
+  try {
+    const { response, data } = await fetchApi("/auth/user/");
+    if (!response || !data) {
+      return;
+    }
+    if (!response.ok || !data.ok) {
+      limpiarSesion();
+      ir("pantalla-login");
+      return;
+    }
+
+    estado.user = data.user;
+    actualizarUsuario();
+    if (data.debe_cambiar_clave) {
+      ir("pantalla-cambiar-clave");
+      return;
+    }
+
+    ir("pantalla-lista");
+    await cargarCompromisos(true);
+  } catch {
+    limpiarSesion();
+    ir("pantalla-login");
+    mostrarToast("No fue posible validar la sesión.");
+  }
+}
 
 document.addEventListener("DOMContentLoaded", () => {
-  const tokenGuardado = localStorage.getItem(TOKEN_KEY);
-  if (tokenGuardado) {
-    estado.token = tokenGuardado;
-  }
+  document.getElementById("form-login").addEventListener("submit", handleLogin);
+  document.getElementById("form-cambiar-clave").addEventListener("submit", handleCambiarClave);
 
-  document.getElementById("form-login").onsubmit = handleLogin;
-  document.getElementById("login-toggle-pw").onclick = () => {
-    const inp = document.getElementById("login-password");
-    const btn = document.getElementById("login-toggle-pw");
-    if (inp.type === "password") {
-      inp.type = "text";
-      btn.textContent = "Ocultar";
-    } else {
-      inp.type = "password";
-      btn.textContent = "Mostrar";
-    }
-  };
+  document.getElementById("login-toggle-pw").addEventListener("click", () => {
+    const input = document.getElementById("login-password");
+    const boton = document.getElementById("login-toggle-pw");
+    const mostrar = input.type === "password";
+    input.type = mostrar ? "text" : "password";
+    boton.textContent = mostrar ? "Ocultar" : "Mostrar";
+  });
 
-  document.getElementById("form-cambiar-clave").onsubmit = handleCambiarClave;
+  document.getElementById("filtro-estado").addEventListener("change", () => {
+    cargarCompromisos(true);
+  });
+  document.getElementById("filtro-vencidos").addEventListener("change", () => {
+    cargarCompromisos(true);
+  });
+  document.getElementById("input-busca").addEventListener("input", () => {
+    window.clearTimeout(window._buscaTimer);
+    window._buscaTimer = window.setTimeout(() => {
+      cargarCompromisos(true);
+    }, 300);
+  });
+  document.getElementById("btn-cargar-mas").addEventListener("click", () => {
+    cargarCompromisos(false);
+  });
 
-  document.getElementById("filtro-estado").onchange = () => cargarCompromisos(true);
-  document.getElementById("filtro-vencidos").onchange = () => cargarCompromisos(true);
-  document.getElementById("input-busca").oninput = (e) => {
-    clearTimeout(window._buscaTimer);
-    window._buscaTimer = setTimeout(() => cargarCompromisos(true), 300);
-  };
-  document.getElementById("btn-cargar-mas").onclick = () => cargarCompromisos(false);
-
-  document.getElementById("btn-menu").onclick = () => {
+  document.getElementById("btn-menu").addEventListener("click", () => {
     const drawer = document.getElementById("drawer-menu");
-    const overlay = document.getElementById("overlay-menu");
-    const open = !drawer.classList.contains("open");
-    drawer.classList.toggle("open");
-    overlay.style.display = open ? "block" : "none";
-  };
-  document.getElementById("overlay-menu").onclick = () => {
-    document.getElementById("drawer-menu").classList.remove("open");
-    document.getElementById("overlay-menu").style.display = "none";
-  };
-
-  document.getElementById("btn-perfil").onclick = () => cargarPerfil();
-  document.getElementById("btn-cerrar-sesion").onclick = logout;
-  document.getElementById("drawer-perfil").onclick = () => cargarPerfil();
-  document.getElementById("drawer-cerrar-sesion").onclick = logout;
-  document.getElementById("btn-volver-lista").onclick = () => { ir("pantalla-lista"); };
-  document.getElementById("btn-volver-evidencia").onclick = () => { ir("pantalla-lista"); };
-  document.getElementById("btn-volver-cerrar").onclick = () => { ir("pantalla-lista"); };
-  document.getElementById("btn-volver-perfil").onclick = () => { ir("pantalla-lista"); };
+    const abierto = drawer.classList.toggle("open");
+    document.getElementById("overlay-menu").hidden = !abierto;
+  });
+  document.getElementById("overlay-menu").addEventListener("click", cerrarMenu);
+  document.getElementById("btn-perfil").addEventListener("click", cargarPerfil);
+  document.getElementById("drawer-perfil").addEventListener("click", (event) => {
+    event.preventDefault();
+    cargarPerfil();
+  });
+  document.getElementById("btn-cerrar-sesion").addEventListener("click", cerrarSesion);
+  document.getElementById("drawer-cerrar-sesion").addEventListener("click", (event) => {
+    event.preventDefault();
+    cerrarSesion();
+  });
+  document.getElementById("btn-volver-lista").addEventListener("click", () => {
+    ir("pantalla-lista");
+  });
+  document.getElementById("btn-volver-evidencia").addEventListener("click", () => {
+    ir("pantalla-detalle");
+  });
+  document.getElementById("btn-volver-cerrar").addEventListener("click", () => {
+    ir("pantalla-detalle");
+  });
+  document.getElementById("btn-volver-perfil").addEventListener("click", () => {
+    ir("pantalla-lista");
+  });
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/movil/sw.js", { scope: "/movil/" }).then((reg) => {
-      console.log("[SW] Registrado:", reg.scope);
-    }).catch((err) => {
-      console.warn("[SW] Error al registrar:", err);
+    navigator.serviceWorker.register("/movil/sw.js", { scope: "/movil/" }).catch(() => {
+      mostrarToast("No fue posible activar el acceso rápido.");
     });
   }
 
-  if (estado.token) {
-    fetchApi("/auth/user/").then(({ res, data }) => {
-      if (res && res.ok && data.ok) {
-        estado.user = data.user;
-        document.getElementById("drawer-usuario").textContent =
-          (estado.user.full_name || "") + " · " + (estado.user.role || "");
-        if (data.debe_cambiar_clave) {
-          ir("pantalla-cambiar-clave");
-        } else {
-          ir("pantalla-lista");
-          cargarCompromisos();
-        }
-      } else {
-        ir("pantalla-login");
-      }
-    });
-  } else {
-    ir("pantalla-login");
-  }
+  inicializarSesion();
 });

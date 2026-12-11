@@ -2,11 +2,11 @@
 <html lang="es-CL">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#920000">
 <title>SGR Móvil – Municipalidad de La Serena</title>
 <link rel="manifest" href="/movil/manifest.webmanifest">
-<link rel="stylesheet" href="/static/movil/styles.css?v=1">
+<link rel="stylesheet" href="/static/movil/styles.css?v=3">
 </head>
 <body>
   <section id="pantalla-login" class="pantalla active">
@@ -24,7 +24,7 @@
         <div class="field">
           <label class="fl">Usuario o correo</label>
           <input class="in" type="text" name="username" id="login-username" autocomplete="username" required>
-          <div id="login-username-err" class="err"></div>
+          <div id="login-username-err" class="err" hidden></div>
         </div>
         <div class="field">
           <label class="fl">Contraseña</label>
@@ -32,9 +32,9 @@
             <input class="in" type="password" name="password" id="login-password" autocomplete="current-password" required>
             <button type="button" class="btn pw-toggle" id="login-toggle-pw">Mostrar</button>
           </div>
-          <div id="login-password-err" class="err"></div>
+          <div id="login-password-err" class="err" hidden></div>
         </div>
-        <div id="login-global-err" class="err-global" style="display:none;"></div>
+        <div id="login-global-err" class="err-global" hidden></div>
         <button class="btn primary block" type="submit" id="login-btn">Ingresar</button>
       </form>
       <p style="margin-top:14px;font-size:13px;color:#5b6370;text-align:center;">
@@ -57,20 +57,20 @@
       <form id="form-cambiar-clave" novalidate>
         <div class="field">
           <label class="fl">Contraseña actual</label>
-          <input class="in" type="password" name="clave_actual" id="cc-clave-actual" required>
-          <div id="cc-clave-actual-err" class="err"></div>
+          <input class="in" type="password" name="clave_actual" id="cc-clave_actual" required>
+          <div id="cc-clave_actual-err" class="err" hidden></div>
         </div>
         <div class="field">
           <label class="fl">Nueva contraseña</label>
-          <input class="in" type="password" name="nueva_clave" id="cc-nueva-clave" required>
-          <div id="cc-nueva-clave-err" class="err"></div>
+          <input class="in" type="password" name="nueva_clave" id="cc-nueva_clave" required>
+          <div id="cc-nueva_clave-err" class="err" hidden></div>
         </div>
         <div class="field">
           <label class="fl">Confirmar nueva contraseña</label>
-          <input class="in" type="password" name="confirmar_clave" id="cc-confirmar-clave" required>
-          <div id="cc-confirmar-clave-err" class="err"></div>
+          <input class="in" type="password" name="confirmar_clave" id="cc-confirmar_clave" required>
+          <div id="cc-confirmar_clave-err" class="err" hidden></div>
         </div>
-        <div id="cc-global-err" class="err-global" style="display:none;"></div>
+        <div id="cc-global-err" class="err-global" hidden></div>
         <button class="btn primary block" type="submit" id="cc-btn">Cambiar contraseña</button>
       </form>
     </div>
@@ -117,17 +117,17 @@
       <input type="search" id="input-busca" class="in" placeholder="Buscar por código o título...">
     </div>
 
-    <div id="lista-vacia" class="estado-vacio" style="display:none;">
+    <div id="lista-vacia" class="estado-vacio" hidden>
       <div style="font-size:24px;margin-bottom:8px;">📭</div>
       <div style="font-weight:600;">No hay compromisos</div>
       <p style="color:#5b6370;font-size:14px;">No se encontraron compromisos con los filtros seleccionados.</p>
     </div>
 
     <div id="lista-compromisos" class="lista-compromisos"></div>
-    <button class="btn soft block" id="btn-cargar-mas" style="display:none;">Cargar más</button>
+    <button class="btn soft block" id="btn-cargar-mas" hidden>Cargar más</button>
   </section>
 
-  <div id="overlay-menu" class="overlay" style="display:none;"></div>
+  <div id="overlay-menu" class="overlay" hidden></div>
   <div class="drawer" id="drawer-menu">
     <div class="drawer-header">
       <strong>SGR Móvil</strong>
@@ -172,6 +172,6 @@
   </section>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="/static/movil/app.js?v=1"></script>
+  <script type="module" src="/static/movil/app.js?v=3"></script>
 </body>
 </html>
