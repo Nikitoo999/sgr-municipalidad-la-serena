@@ -1,0 +1,180 @@
+{
+  "started_at_utc": "2026-12-10T15:00:08.921569+00:00",
+  "duration_seconds": 44.585,
+  "revision": "9522aab928e3f68cb24c686d4cd7680dab7a353e",
+  "versions": {
+    "python": "3.11.9",
+    "django": "5.2.17",
+    "selenium": "4.54.0"
+  },
+  "counts": {
+    "Aprobado": 4,
+    "Fallido": 1,
+    "Bloqueado": 0,
+    "Ejecutadas": 5
+  },
+  "cases": [
+    {
+      "id": "CN-03",
+      "title": "Acceso restringido por roles",
+      "requirement": "RS-02, autorización por perfil.",
+      "expected": "El administrador ve el listado. El funcionario no ve el acceso en el menú y la ruta presenta la página de acceso restringido, sin filas del catálogo.",
+      "security": "Confidencialidad, mínimo privilegio y OWASP A01.",
+      "started_at_utc": "2026-12-10T15:00:12.832249+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "administrador": "qa-administrador",
+        "funcionario": "qa-funcionario",
+        "ruta": "/roles/",
+        "rol": "Rol de catálogo EV4"
+      },
+      "observed": [
+        "El administrador vio el rol ficticio en el listado.",
+        "El menú del funcionario omitió Roles. La ruta respondió 403 sin el rol ficticio."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150008921569Z/CN-03-administrador.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150008921569Z/CN-03-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 7.307
+    },
+    {
+      "id": "CN-05",
+      "title": "Registro de atención válida",
+      "requirement": "RF-02, alta de atención con folio único.",
+      "expected": "Aparece exactamente una fila del caso con folio en formato `ATN-####` y su detalle muestra los datos ingresados.",
+      "security": "Integridad del registro.",
+      "started_at_utc": "2026-12-10T15:00:20.161777+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "usuario": "qa-funcionario",
+        "nombre": "Persona Ficticia Válida",
+        "rut": "99.000.021-2",
+        "contacto": "+56900000001",
+        "tipo": "Orientación QA",
+        "subtipo": "Consulta ficticia",
+        "descripcion": "Solicitud ficticia de orientación EV4"
+      },
+      "observed": [
+        "Atención ATN-0001 ingresada correctamente en QANORTE | Delegación QA Norte. La fecha y la hora se asignaron automáticamente.",
+        "ATN-0001 corresponde a una sola fila. El detalle conserva solicitante y descripción."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150008921569Z/CN-05-busqueda-por-folio.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150008921569Z/CN-05-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 7.991
+    },
+    {
+      "id": "CN-06",
+      "title": "Validación de formulario incorrecto",
+      "requirement": "RF-03, validación de la descripción de una atención.",
+      "expected": "Se informa el mínimo de diez caracteres, no aparece un folio de éxito y la búsqueda no muestra una atención nueva.",
+      "security": "Integridad y validación de datos.",
+      "started_at_utc": "2026-12-10T15:00:28.171594+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "usuario": "qa-funcionario",
+        "nombre": "Persona Ficticia Negativa",
+        "rut": "99.000.022-0",
+        "contacto": "+56900000001",
+        "tipo": "Orientación QA",
+        "subtipo": "Consulta ficticia",
+        "descripcion": "Corta"
+      },
+      "observed": [
+        "Describe la solicitud con al menos 10 caracteres.",
+        "La búsqueda del solicitante no devolvió filas ni folio."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150008921569Z/CN-06-validacion.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150008921569Z/CN-06-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 7.423
+    },
+    {
+      "id": "CN-08",
+      "title": "Actividad con evidencia",
+      "requirement": "RF-05, registro de actividad y revisión de respaldo.",
+      "expected": "La actividad conserva el vínculo con el PDF y el estado cambia de pendiente a aprobado después de la revisión.",
+      "security": "Integridad y separación entre registro y revisión.",
+      "started_at_utc": "2026-12-10T15:00:35.612629+00:00",
+      "stage": "interfaz",
+      "status": "Fallido",
+      "inputs": {
+        "usuario": "qa-funcionario",
+        "revisor": "qa-revisor",
+        "actividad": "Visita EV4 QA",
+        "fecha": "2026-12-10",
+        "item": "Visitas de prueba",
+        "contacto": "Contacto QA",
+        "telefono": "+56900000001",
+        "archivo": "evidencia-ficticia-ev4.pdf",
+        "bytes": 597,
+        "control_adicional": "control-ficticio-ev4.png"
+      },
+      "observed": [
+        "Actividad registrada en TAR-00001.",
+        "Actividad registrada. El selector de Agenda anuncia formatos: image/png,image/jpeg.",
+        "No se pudo subir la evidencia: Envíe una imagen válida. El fichero que ha enviado no era una imagen o se trataba de una imagen corrupta.",
+        "Evidencia guardada en TAR-00001.",
+        "Evidencia de TAR-00001 validada.",
+        "La evidencia tiene enlace visible y pasó de Sin validar a Validada."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150008921569Z/CN-08-pdf-rechazado.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150008921569Z/CN-08-evidencia-pendiente.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150008921569Z/CN-08-control-png-validado.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150008921569Z/CN-08-incidencia.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "last_page": "/agenda-tareas/",
+      "last_http_status": 200,
+      "error": "PlannedMismatch: El PDF válido previsto se rechazó: No se pudo subir la evidencia: Envíe una imagen válida. El fichero que ha enviado no era una imagen o se trataba de una imagen corrupta.",
+      "classification": "Divergencia funcional reproducida",
+      "duration_seconds": 11.579
+    },
+    {
+      "id": "CN-10",
+      "title": "Cierre de sesión y protección de rutas",
+      "requirement": "RS-04, terminación de sesión.",
+      "expected": "Ambas rutas llevan al inicio de sesión y ninguna muestra datos privados.",
+      "security": "Confidencialidad, gestión de sesión y OWASP A07.",
+      "started_at_utc": "2026-12-10T15:00:47.212354+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "usuario": "qa-funcionario",
+        "rutas": [
+          "/inicio/",
+          "/atenciones/"
+        ],
+        "accion": "Salir desde el menú de usuario"
+      },
+      "observed": [
+        "El cierre se ejecutó con Salir desde el menú, tras verificar acceso a ambas vistas.",
+        "/inicio/ redirigió al login con next=/inicio/, sin menú privado.",
+        "/atenciones/ redirigió al login con next=/atenciones/, sin menú privado."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150008921569Z/CN-10-ruta-protegida-1.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150008921569Z/CN-10-ruta-protegida-2.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150008921569Z/CN-10-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 6.193
+    }
+  ],
+  "runner_error": null
+}

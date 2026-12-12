@@ -1,0 +1,48 @@
+{
+  "started_at_utc": "2026-12-10T17:14:42.017166+00:00",
+  "duration_seconds": 12.169,
+  "revision": "be5c8bd81b786e81bd030d3a4e86064f31a8c344",
+  "initial_plan_sha256": "ccbb55fb6869cc471548be2fc05bc292cd9e2fee504aa7e58407c1de0417565f",
+  "active_plan_sha256": "f617285a013d4174ad565d517a405a3ef3cb7e28cf466aef93fca65415cb816a",
+  "active_plan": "docs/ev4-testing/plan-de-pruebas.md",
+  "versions": {
+    "python": "3.11.9",
+    "django": "5.2.17",
+    "selenium": "4.54.0"
+  },
+  "counts": {
+    "Aprobado": 1,
+    "Fallido": 0,
+    "Bloqueado": 0,
+    "Ejecutadas": 1
+  },
+  "cases": [
+    {
+      "id": "SEG-02",
+      "title": "Escape de texto en el detalle de atención",
+      "requirement": "Anexo de fase 7: conservar un marcador HTML inerte como texto.",
+      "expected": "El detalle muestra exactamente el texto y el DOM no contiene un nodo del marcador.",
+      "security": "Integridad de presentación, OWASP A05.",
+      "started_at_utc": "2026-12-10T17:14:46.443589+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "marcador_inerte": "<ev4-marcador data-prueba=\"texto\">Comprobación inocua</ev4-marcador>"
+      },
+      "observed": [
+        "Atención ATN-0001 ingresada correctamente en QANORTE | Delegación QA Norte. La fecha y la hora se asignaron automáticamente.",
+        "El detalle conservó el marcador como texto literal y no creó un elemento del marcador en el DOM."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T171442017166Z/SEG-02-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 7.674
+    }
+  ],
+  "findings": [],
+  "runner_error": null,
+  "scope": "Caja negra",
+  "security_annex_sha256": "c53b26ca71ed07620992a02ca35be8091f15ee23c50577d712d8a9c88360cf90"
+}

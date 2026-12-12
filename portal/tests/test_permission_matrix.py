@@ -93,6 +93,9 @@ class PermissionMatrixParametrizedTests(TestCase):
         }
 
     def test_matriz_permisos(self):
+        self.assertTrue(has_permission(self.funcionario.user, "attentions", "create"))
+        self.assertFalse(has_permission(self.funcionario.user, "roles", "view"))
+        self.assertTrue(has_permission(self.superadmin, "roles", "view"))
         expected = _expected_matrix()
         for role_key, username in _ROLE_USERS.items():
             user = self.users[role_key]

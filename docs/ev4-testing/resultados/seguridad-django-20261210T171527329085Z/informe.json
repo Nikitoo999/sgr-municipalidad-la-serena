@@ -1,0 +1,251 @@
+{
+  "scope": "seguridad local",
+  "started_at_utc": "2026-12-10T17:15:27.330077+00:00",
+  "duration_seconds": 8.75,
+  "revision": "be5c8bd81b786e81bd030d3a4e86064f31a8c344",
+  "initial_plan_sha256": "ccbb55fb6869cc471548be2fc05bc292cd9e2fee504aa7e58407c1de0417565f",
+  "versions": {
+    "python": "3.11.9",
+    "django": "5.2.17",
+    "coverage": "7.18.0"
+  },
+  "django_counts": {
+    "executed": 6,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 6
+  },
+  "errors": [],
+  "cases": {
+    "SEG-01": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_crud_attentions.AttentionsTestCase.test_busqueda_literal_conserva_alcance_y_registros": {
+          "duration_seconds": 0.4045,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.4045,
+      "coverage": {
+        "portal/crud/search.py::apply_search": {
+          "covered_lines": 13,
+          "num_statements": 15,
+          "covered_branches": 6,
+          "num_branches": 8,
+          "line_percent": 86.67,
+          "branch_percent": 75.0,
+          "missing_lines": [
+            76,
+            87
+          ],
+          "missing_branches": [
+            [
+              75,
+              76
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        },
+        "portal/crud/attentions.py::attentions_listing_queryset": {
+          "covered_lines": 11,
+          "num_statements": 16,
+          "covered_branches": 5,
+          "num_branches": 10,
+          "line_percent": 68.75,
+          "branch_percent": 50.0,
+          "missing_lines": [
+            373,
+            375,
+            379,
+            381,
+            383
+          ],
+          "missing_branches": [
+            [
+              372,
+              373
+            ],
+            [
+              374,
+              375
+            ],
+            [
+              378,
+              379
+            ],
+            [
+              380,
+              381
+            ],
+            [
+              382,
+              383
+            ]
+          ]
+        }
+      }
+    },
+    "SEG-03": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_auth.LoginTests.test_login_bloqueo_por_intentos": {
+          "duration_seconds": 0.0648,
+          "status": "Aprobado",
+          "errors": []
+        },
+        "portal.tests.test_auth.LoginTests.test_login_bloqueo_con_clave_correcta_rechazado": {
+          "duration_seconds": 0.0397,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.1045,
+      "coverage": {
+        "portal/views.py::PortalLoginView.form_invalid": {
+          "covered_lines": 12,
+          "num_statements": 14,
+          "covered_branches": 3,
+          "num_branches": 4,
+          "line_percent": 85.71,
+          "branch_percent": 75.0,
+          "missing_lines": [
+            158,
+            162
+          ],
+          "missing_branches": [
+            [
+              157,
+              158
+            ]
+          ]
+        },
+        "portal/views.py::PortalLoginView._is_locked_out": {
+          "covered_lines": 1,
+          "num_statements": 1,
+          "covered_branches": 0,
+          "num_branches": 0,
+          "line_percent": 100.0,
+          "branch_percent": null,
+          "missing_lines": [],
+          "missing_branches": []
+        }
+      }
+    },
+    "SEG-04": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_agenda.AgendaTests.test_pdf_con_extension_jpg_no_persiste": {
+          "duration_seconds": 0.2797,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.2797,
+      "coverage": {
+        "portal/agenda_views.py::EvidenceCreateView.post": {
+          "covered_lines": 8,
+          "num_statements": 21,
+          "covered_branches": 3,
+          "num_branches": 6,
+          "line_percent": 38.1,
+          "branch_percent": 50.0,
+          "missing_lines": [
+            267,
+            271,
+            272,
+            275,
+            276,
+            277,
+            278,
+            279,
+            280,
+            281,
+            282,
+            283,
+            284
+          ],
+          "missing_branches": [
+            [
+              266,
+              267
+            ],
+            [
+              268,
+              271
+            ],
+            [
+              274,
+              275
+            ]
+          ]
+        }
+      }
+    },
+    "SEG-05": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_realtime.AttentionEventEmissionTests.test_atenciones_siguen_disponibles_despues_de_un_404": {
+          "duration_seconds": 0.256,
+          "status": "Aprobado",
+          "errors": []
+        },
+        "portal.tests.test_realtime.AttentionEventEmissionTests.test_sin_redis_la_atencion_igual_se_guarda": {
+          "duration_seconds": 0.0682,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.3242,
+      "coverage": {
+        "portal/crud/attentions.py::_broadcast_attention": {
+          "covered_lines": 4,
+          "num_statements": 4,
+          "covered_branches": 0,
+          "num_branches": 0,
+          "line_percent": 100.0,
+          "branch_percent": null,
+          "missing_lines": [],
+          "missing_branches": []
+        },
+        "portal/crud/attentions.py::AttentionDetailView.get": {
+          "covered_lines": 1,
+          "num_statements": 5,
+          "covered_branches": 0,
+          "num_branches": 2,
+          "line_percent": 20.0,
+          "branch_percent": 0.0,
+          "missing_lines": [
+            788,
+            789,
+            790,
+            791
+          ],
+          "missing_branches": [
+            [
+              789,
+              790
+            ],
+            [
+              789,
+              791
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "selected_application_coverage": {
+    "functions": 7,
+    "covered_lines": 50,
+    "num_statements": 76,
+    "covered_branches": 17,
+    "num_branches": 30,
+    "line_percent": 65.79,
+    "branch_percent": 56.67
+  }
+}

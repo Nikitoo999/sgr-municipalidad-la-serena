@@ -1,0 +1,434 @@
+{
+  "started_at_utc": "2026-12-10T15:52:44.573388+00:00",
+  "duration_seconds": 30.252,
+  "revision": "9522aab928e3f68cb24c686d4cd7680dab7a353e",
+  "initial_plan_sha256": "ccbb55fb6869cc471548be2fc05bc292cd9e2fee504aa7e58407c1de0417565f",
+  "active_plan_sha256": "f617285a013d4174ad565d517a405a3ef3cb7e28cf466aef93fca65415cb816a",
+  "active_plan": "docs/ev4-testing/plan-de-pruebas.md",
+  "versions": {
+    "python": "3.11.9",
+    "django": "5.2.17",
+    "selenium": "4.54.0"
+  },
+  "counts": {
+    "Aprobado": 3,
+    "Fallido": 1,
+    "Bloqueado": 0,
+    "Ejecutadas": 4
+  },
+  "cases": [
+    {
+      "id": "MD-01",
+      "title": "Cabecera estrecha",
+      "requirement": "Controles de la cabecera accesibles en pantalla estrecha.",
+      "expected": "A 320 y 390 px no hay desborde horizontal con códigos DELnn y con códigos largos admitidos. Menú, delegación, período, avisos y perfil quedan visibles.",
+      "security": "Usabilidad y acceso a los controles.",
+      "started_at_utc": "2026-12-10T15:52:48.503540+00:00",
+      "stage": "interfaz",
+      "status": "Fallido",
+      "inputs": {
+        "perfil": "Administrador QA",
+        "anchos_css": [
+          320,
+          390
+        ],
+        "codigos": {
+          "canonico": [
+            "DEL01",
+            "DEL02"
+          ],
+          "largo": [
+            "QANORTE",
+            "QASUR"
+          ]
+        }
+      },
+      "observed": [
+        "canonico, 320 px: cinco controles dentro de la ventana y perfil accesible.",
+        "canonico, 390 px: cinco controles dentro de la ventana y perfil accesible.",
+        "largo, 320 px: página de 329 px, fuera de ventana: ['#userMenuBtn'].",
+        "largo, 390 px: cinco controles dentro de la ventana y perfil accesible."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-01-cabecera-canonico-320.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-01-cabecera-canonico-390.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-01-cabecera-largo-320.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-01-cabecera-largo-390.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-01-incidencia.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "measurements": [
+        {
+          "variant": "canonico",
+          "container": {
+            "left": 0,
+            "right": 320
+          },
+          "controls": {
+            "#ctxSel": {
+              "left": 120,
+              "right": 160,
+              "width": 40
+            },
+            "#menuBtn": {
+              "left": 8,
+              "right": 44,
+              "width": 36
+            },
+            "#periodSel": {
+              "left": 183,
+              "right": 239,
+              "width": 56
+            },
+            "#userMenuBtn": {
+              "left": 280,
+              "right": 312,
+              "width": 32
+            },
+            ".bell-link": {
+              "left": 244,
+              "right": 276,
+              "width": 32
+            }
+          },
+          "page": 320,
+          "viewport": 320
+        },
+        {
+          "variant": "canonico",
+          "container": {
+            "left": 0,
+            "right": 390
+          },
+          "controls": {
+            "#ctxSel": {
+              "left": 156.3125,
+              "right": 196.3125,
+              "width": 40
+            },
+            "#menuBtn": {
+              "left": 8,
+              "right": 44,
+              "width": 36
+            },
+            "#periodSel": {
+              "left": 219.3125,
+              "right": 309,
+              "width": 89.6875
+            },
+            "#userMenuBtn": {
+              "left": 350,
+              "right": 382,
+              "width": 32
+            },
+            ".bell-link": {
+              "left": 314,
+              "right": 346,
+              "width": 32
+            }
+          },
+          "page": 390,
+          "viewport": 390
+        },
+        {
+          "variant": "largo",
+          "container": {
+            "left": 0,
+            "right": 320
+          },
+          "controls": {
+            "#ctxSel": {
+              "left": 112.390625,
+              "right": 177.390625,
+              "width": 65
+            },
+            "#menuBtn": {
+              "left": 8,
+              "right": 44,
+              "width": 36
+            },
+            "#periodSel": {
+              "left": 200.390625,
+              "right": 256.390625,
+              "width": 56
+            },
+            "#userMenuBtn": {
+              "left": 297.390625,
+              "right": 329.390625,
+              "width": 32
+            },
+            ".bell-link": {
+              "left": 261.390625,
+              "right": 293.390625,
+              "width": 32
+            }
+          },
+          "page": 329,
+          "viewport": 320
+        },
+        {
+          "variant": "largo",
+          "container": {
+            "left": 0,
+            "right": 390
+          },
+          "controls": {
+            "#ctxSel": {
+              "left": 131.3125,
+              "right": 196.3125,
+              "width": 65
+            },
+            "#menuBtn": {
+              "left": 8,
+              "right": 44,
+              "width": 36
+            },
+            "#periodSel": {
+              "left": 219.3125,
+              "right": 309,
+              "width": 89.6875
+            },
+            "#userMenuBtn": {
+              "left": 350,
+              "right": 382,
+              "width": 32
+            },
+            ".bell-link": {
+              "left": 314,
+              "right": 346,
+              "width": 32
+            }
+          },
+          "page": 390,
+          "viewport": 390
+        }
+      ],
+      "classification": "Incidencia visual reproducida",
+      "last_page": "/inicio/",
+      "last_http_status": 200,
+      "error": "AssertionError: largo, 320 px: página de 329 px, fuera de ventana: ['#userMenuBtn'].",
+      "duration_seconds": 6.524
+    },
+    {
+      "id": "MD-02",
+      "title": "Controles de formularios",
+      "requirement": "Formularios de metas utilizables a distintos tamaños.",
+      "expected": "Descripción, cargo y funcionario quedan dentro de la tarjeta a 320, 390 y 768 px.",
+      "security": "Usabilidad de los formularios.",
+      "started_at_utc": "2026-12-10T15:52:55.048553+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "perfil": "Administrador QA",
+        "anchos_css": [
+          320,
+          390,
+          768
+        ],
+        "rutas": [
+          "/metas-institucionales/nueva/",
+          "/metas-institucionales/asignar/"
+        ]
+      },
+      "observed": [
+        "Creacion a 320 px mantuvo sus campos dentro de la tarjeta.",
+        "Asignacion a 320 px mantuvo sus campos dentro de la tarjeta.",
+        "Creacion a 390 px mantuvo sus campos dentro de la tarjeta.",
+        "Asignacion a 390 px mantuvo sus campos dentro de la tarjeta.",
+        "Creacion a 768 px mantuvo sus campos dentro de la tarjeta.",
+        "Asignacion a 768 px mantuvo sus campos dentro de la tarjeta."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-02-creacion-320.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-02-asignacion-320.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-02-creacion-390.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-02-asignacion-390.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-02-creacion-768.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-02-asignacion-768.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-02-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "measurements": [
+        {
+          "form": "creacion",
+          "container": {
+            "left": 16,
+            "right": 304
+          },
+          "controls": {
+            "#id_description": {
+              "left": 41,
+              "right": 279,
+              "width": 238
+            }
+          },
+          "page": 329,
+          "viewport": 320
+        },
+        {
+          "form": "asignacion",
+          "container": {
+            "left": 16,
+            "right": 304
+          },
+          "controls": {
+            "#id_employee": {
+              "left": 41,
+              "right": 279,
+              "width": 238
+            },
+            "#id_position": {
+              "left": 41,
+              "right": 279,
+              "width": 238
+            }
+          },
+          "page": 329,
+          "viewport": 320
+        },
+        {
+          "form": "creacion",
+          "container": {
+            "left": 16,
+            "right": 374
+          },
+          "controls": {
+            "#id_description": {
+              "left": 41,
+              "right": 349,
+              "width": 308
+            }
+          },
+          "page": 390,
+          "viewport": 390
+        },
+        {
+          "form": "asignacion",
+          "container": {
+            "left": 16,
+            "right": 374
+          },
+          "controls": {
+            "#id_employee": {
+              "left": 41,
+              "right": 349,
+              "width": 308
+            },
+            "#id_position": {
+              "left": 41,
+              "right": 349,
+              "width": 308
+            }
+          },
+          "page": 390,
+          "viewport": 390
+        },
+        {
+          "form": "creacion",
+          "container": {
+            "left": 16,
+            "right": 688
+          },
+          "controls": {
+            "#id_description": {
+              "left": 41,
+              "right": 663,
+              "width": 622
+            }
+          },
+          "page": 768,
+          "viewport": 768
+        },
+        {
+          "form": "asignacion",
+          "container": {
+            "left": 16,
+            "right": 688
+          },
+          "controls": {
+            "#id_employee": {
+              "left": 41,
+              "right": 663,
+              "width": 622
+            },
+            "#id_position": {
+              "left": 41,
+              "right": 663,
+              "width": 622
+            }
+          },
+          "page": 768,
+          "viewport": 768
+        }
+      ],
+      "duration_seconds": 6.517
+    },
+    {
+      "id": "MD-03",
+      "title": "Rótulo del cumplimiento personal",
+      "requirement": "Presentación de cumplimiento coherente con el alcance del perfil.",
+      "expected": "El funcionario ve su resultado personal. El administrador ve el resumen municipal y el puntaje de equipo.",
+      "security": "Integridad de la presentación.",
+      "started_at_utc": "2026-12-10T15:53:01.584899+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "periodo": "QA B",
+        "perfiles": [
+          "Funcionario QA",
+          "Administrador QA"
+        ]
+      },
+      "observed": [
+        "Funcionario: Cumplimiento: 80,00 % y ausencia del resumen de equipo.",
+        "Administrador: resumen municipal y «Puntaje del equipo: 80,00 %»."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-03-personal.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-03-equipo.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-03-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 6.891
+    },
+    {
+      "id": "MD-04",
+      "title": "Rótulo de registros prioritarios",
+      "requirement": "El texto de Inicio debe representar el conteo de prioridades del período.",
+      "expected": "Inicio rotula registros abiertos con prioridad, muestra el total del período y ofrece el enlace cuando hay tubos activos.",
+      "security": "Integridad de los indicadores.",
+      "started_at_utc": "2026-12-10T15:53:08.493954+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "periodos": [
+          "QA B en curso",
+          "QA A cerrado"
+        ],
+        "registros": [
+          "Atención abierta prioritaria",
+          "Tubo abierto prioritario",
+          "Atención resuelta prioritaria de control"
+        ]
+      },
+      "observed": [
+        "QA B (En curso): «Registros abiertos con prioridad · 2 · Ver tubos prioritarios». Tarjeta KPI: 2.",
+        "QA A (Cerrado): «Registros abiertos con prioridad · 1». Tarjeta KPI: 1."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-04-prioridad-b.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-04-prioridad-a.png",
+        "docs/ev4-testing/evidencias/regresion-metas-20261210T155244573388Z/MD-04-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 5.921
+    }
+  ],
+  "findings": [],
+  "runner_error": null,
+  "scope": "Regresión de metas y tableros"
+}

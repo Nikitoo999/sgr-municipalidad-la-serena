@@ -1,0 +1,88 @@
+{
+  "started_at_utc": "2026-12-10T15:32:54.907261+00:00",
+  "duration_seconds": 20.78,
+  "revision": "9522aab928e3f68cb24c686d4cd7680dab7a353e",
+  "initial_plan_sha256": "ccbb55fb6869cc471548be2fc05bc292cd9e2fee504aa7e58407c1de0417565f",
+  "active_plan_sha256": "f617285a013d4174ad565d517a405a3ef3cb7e28cf466aef93fca65415cb816a",
+  "active_plan": "docs/ev4-testing/plan-de-pruebas.md",
+  "versions": {
+    "python": "3.11.9",
+    "django": "5.2.17",
+    "selenium": "4.54.0"
+  },
+  "counts": {
+    "Aprobado": 1,
+    "Fallido": 0,
+    "Bloqueado": 0,
+    "Ejecutadas": 1
+  },
+  "cases": [
+    {
+      "id": "CN-08",
+      "title": "Actividad con evidencia",
+      "requirement": "RF-05, registro de actividad y revisión de evidencia exclusivamente fotográfica en JPEG o PNG.",
+      "expected": "El selector anuncia JPEG y PNG. Ambos archivos se guardan con enlace en su actividad y pasan de «Sin validar» a «Validada» tras la revisión. El PDF se rechaza con un mensaje de archivo no válido y su actividad queda sin adjunto ni revisión disponible.",
+      "security": "Integridad y separación entre registro y revisión.",
+      "started_at_utc": "2026-12-10T15:32:58.965689+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "usuario": "qa-funcionario",
+        "revisor": "qa-revisor",
+        "fecha": "2026-12-10",
+        "item": "Visitas de prueba",
+        "contacto": "Contacto QA",
+        "telefono": "+56900000001",
+        "archivos": [
+          {
+            "actividad": "Visita EV4 QA JPEG",
+            "formato": "JPEG",
+            "archivo": "foto-ev4.jpeg",
+            "bytes": 708
+          },
+          {
+            "actividad": "Visita EV4 QA PNG",
+            "formato": "PNG",
+            "archivo": "foto-ev4.png",
+            "bytes": 179
+          },
+          {
+            "actividad": "Visita EV4 QA PDF",
+            "formato": "PDF",
+            "archivo": "documento-ev4.pdf",
+            "bytes": 597
+          }
+        ]
+      },
+      "observed": [
+        "Actividad registrada en TAR-00001.",
+        "Actividad registrada en TAR-00001.",
+        "Actividad registrada en TAR-00001.",
+        "Evidencia guardada en TAR-00001.",
+        "JPEG: foto-ev4.jpeg tiene enlace visible y estado «Sin validar».",
+        "Evidencia guardada en TAR-00001.",
+        "PNG: foto-ev4.png tiene enlace visible y estado «Sin validar».",
+        "No se pudo subir la evidencia: Envíe una imagen válida. El fichero que ha enviado no era una imagen o se trataba de una imagen corrupta.",
+        "La actividad del PDF quedó sin enlace de archivo.",
+        "La actividad del PDF tampoco ofrece una opción de revisión al verificador.",
+        "Evidencia de TAR-00001 validada.",
+        "JPEG: foto-ev4.jpeg tiene enlace visible y estado «Validada».",
+        "Evidencia de TAR-00001 validada.",
+        "PNG: foto-ev4.png tiene enlace visible y estado «Validada»."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T153254907261Z/CN-08-jpeg-en-revision.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T153254907261Z/CN-08-png-en-revision.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T153254907261Z/CN-08-pdf-rechazado.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T153254907261Z/CN-08-jpeg-validada.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T153254907261Z/CN-08-png-validada.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T153254907261Z/CN-08-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 16.241
+    }
+  ],
+  "findings": [],
+  "runner_error": null
+}

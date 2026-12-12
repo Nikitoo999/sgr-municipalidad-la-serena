@@ -1,0 +1,26 @@
+[
+  {
+    "model": "sgr_core.delegation",
+    "pk": 40001,
+    "fields": {
+      "code": "QANORTE",
+      "name": "QA Norte",
+      "commune": "Comuna ficticia EV4",
+      "status": "Activa",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "sgr_core.delegation",
+    "pk": 40002,
+    "fields": {
+      "code": "QASUR",
+      "name": "QA Sur",
+      "commune": "Comuna ficticia EV4",
+      "status": "Activa",
+      "created_at": "2026-01-01T00:00:00Z",
+      "updated_at": "2026-01-01T00:00:00Z"
+    }
+  }
+]

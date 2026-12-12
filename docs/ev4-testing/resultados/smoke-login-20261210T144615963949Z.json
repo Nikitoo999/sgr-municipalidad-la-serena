@@ -1,0 +1,15 @@
+{
+  "case": "SMOKE-LOGIN",
+  "started_at_utc": "2026-12-10T14:46:15.963949+00:00",
+  "url": "http://127.0.0.1:18765/login/",
+  "python": "3.11.9",
+  "selenium": "4.54.0",
+  "headless": true,
+  "status": "passed",
+  "edge": "158.0.4370.61",
+  "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+  "http_status": 200,
+  "title": "Sistema Municipal – Iniciar sesión",
+  "heading": "Iniciar sesión",
+  "screenshot": "docs/ev4-testing/evidencias/smoke-login-20261210T144615963949Z.png"
+}

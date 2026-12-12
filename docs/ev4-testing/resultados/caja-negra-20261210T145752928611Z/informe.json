@@ -1,0 +1,315 @@
+{
+  "started_at_utc": "2026-12-10T14:57:52.928611+00:00",
+  "duration_seconds": 108.978,
+  "revision": "9522aab928e3f68cb24c686d4cd7680dab7a353e",
+  "versions": {
+    "python": "3.11.9",
+    "django": "5.2.17",
+    "selenium": "4.54.0"
+  },
+  "counts": {
+    "Aprobado": 5,
+    "Fallido": 5,
+    "Bloqueado": 0,
+    "Ejecutadas": 10
+  },
+  "cases": [
+    {
+      "id": "CN-01",
+      "title": "Login válido",
+      "requirement": "RF-01, autenticación con credenciales válidas.",
+      "expected": "Se llega a `/inicio/` y aparece el nombre del funcionario ficticio en el menú de sesión.",
+      "security": "Confidencialidad, autenticación y OWASP A07.",
+      "started_at_utc": "2026-12-10T14:57:56.835249+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "usuario": "qa-funcionario",
+        "clave": "válida de prueba"
+      },
+      "observed": [
+        "Destino /inicio/. Nombre del menú: Funcionario QA."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-01-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 5.336
+    },
+    {
+      "id": "CN-02",
+      "title": "Login incorrecto",
+      "requirement": "RS-01, rechazo de credenciales inválidas.",
+      "expected": "Se presenta un error de autenticación y la vista privada solicita iniciar sesión.",
+      "security": "Confidencialidad y OWASP A07.",
+      "started_at_utc": "2026-12-10T14:58:02.190632+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "usuario": "qa-funcionario",
+        "clave": "incorrecta de prueba"
+      },
+      "observed": [
+        "El usuario o la contraseña no son correctos.",
+        "/inicio/ redirigió al login con next=/inicio/, sin menú privado."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-02-mensaje.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-02-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 6.83
+    },
+    {
+      "id": "CN-03",
+      "title": "Acceso restringido por roles",
+      "requirement": "RS-02, autorización por perfil.",
+      "expected": "El administrador ve el listado. El funcionario no ve el acceso en el menú y la ruta presenta la página de acceso restringido, sin filas del catálogo.",
+      "security": "Confidencialidad, mínimo privilegio y OWASP A01.",
+      "started_at_utc": "2026-12-10T14:58:09.038037+00:00",
+      "stage": "interfaz",
+      "status": "Fallido",
+      "inputs": {
+        "administrador": "qa-administrador",
+        "funcionario": "qa-funcionario",
+        "ruta": "/roles/",
+        "rol": "Rol de catálogo EV4"
+      },
+      "observed": [
+        "El administrador vio el rol ficticio en el listado."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-03-administrador.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-03-incidencia.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "last_page": "/roles/",
+      "last_http_status": 200,
+      "error": "TimeoutException: Message: #loginForm\nStacktrace:\nSymbols not available. Dumping unresolved backtrace:\n\t(No symbol) [0x7ff669159365]\n\t(No symbol) [0x7ff6690b2cf4]\n\t(No symbol) [0x7ff669bae64f]\n\t(No symbol) [0x7ff668e90b37]\n\t(No symbol) [0x7ff668e90dba]\n\t(No symbol) [0x7ff668ed16b7]\n\t(No symbol) [0x7ff668e86e6d]\n\t(No symbol) [0x7ff668ecf2d8]\n\t(No symbol) [0x7ff668e866ac]\n\t(No symbol) [0x7ff668e8588a]\n\t(No symbol) [0x7ff668e864d3]\n\t(No symbol) [0x7ff668fc9aef]\n\t(No symbol) [0x7ff668fd85c2]\n\t(No symbol) [0x7ff6691f1775]\n\t(No symbol) [0x7ff6691f7361]\n\t(No symbol) [0x7ff6690beb60]\n\t(No symbol) [0x7ff6690b9584]\n\t(No symbol) [0x7ff6690b96aa]\n\t(No symbol) [0x7ff6690aae78]\n\t(No symbol) [0x7ffff6eadda7]\n\t(No symbol) [0x7ffff7859c5c]\n",
+      "classification": "Pendiente de diagnóstico",
+      "duration_seconds": 16.369
+    },
+    {
+      "id": "CN-04",
+      "title": "Aislamiento entre delegaciones",
+      "requirement": "RS-03, aislamiento territorial.",
+      "expected": "Se puede consultar la atención de QA Norte. La búsqueda de QA Sur no devuelve filas y el detalle se deniega sin mostrar datos del registro.",
+      "security": "Confidencialidad y OWASP A01.",
+      "started_at_utc": "2026-12-10T14:58:25.424811+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "usuario": "qa-delegado",
+        "folio_norte": "ATN-0001",
+        "folio_sur": "ATN-0002"
+      },
+      "observed": [
+        "ATN-0001 se pudo listar y consultar.",
+        "ATN-0002 no apareció en búsqueda. Su detalle respondió HTTP 403."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-04-delegacion-autorizada.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-04-busqueda-sin-filas.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-04-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 7.549
+    },
+    {
+      "id": "CN-05",
+      "title": "Registro de atención válida",
+      "requirement": "RF-02, alta de atención con folio único.",
+      "expected": "Aparece exactamente una fila del caso con folio en formato `ATN-####` y su detalle muestra los datos ingresados.",
+      "security": "Integridad del registro.",
+      "started_at_utc": "2026-12-10T14:58:32.998394+00:00",
+      "stage": "interfaz",
+      "status": "Fallido",
+      "inputs": {
+        "usuario": "qa-funcionario",
+        "nombre": "Solicitante EV4 Válido",
+        "rut": "99.000.021-2",
+        "contacto": "+56900000001",
+        "tipo": "Orientación QA",
+        "subtipo": "Consulta ficticia",
+        "descripcion": "Solicitud ficticia de orientación EV4"
+      },
+      "observed": [],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-05-incidencia.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "last_page": "/atenciones/nuevo/",
+      "last_http_status": 200,
+      "error": "TimeoutException: Message: La atención válida debe volver al listado\n",
+      "classification": "Pendiente de diagnóstico",
+      "duration_seconds": 15.52
+    },
+    {
+      "id": "CN-06",
+      "title": "Validación de formulario incorrecto",
+      "requirement": "RF-03, validación de la descripción de una atención.",
+      "expected": "Se informa el mínimo de diez caracteres, no aparece un folio de éxito y la búsqueda no muestra una atención nueva.",
+      "security": "Integridad y validación de datos.",
+      "started_at_utc": "2026-12-10T14:58:48.538364+00:00",
+      "stage": "interfaz",
+      "status": "Fallido",
+      "inputs": {
+        "usuario": "qa-funcionario",
+        "nombre": "Solicitante EV4 Inválido",
+        "rut": "99.000.022-0",
+        "contacto": "+56900000001",
+        "tipo": "Orientación QA",
+        "subtipo": "Consulta ficticia",
+        "descripcion": "Corta"
+      },
+      "observed": [],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-06-incidencia.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "last_page": "/atenciones/nuevo/",
+      "last_http_status": 200,
+      "error": "TimeoutException: Message: #id_description-e\n",
+      "classification": "Pendiente de diagnóstico",
+      "duration_seconds": 16.44
+    },
+    {
+      "id": "CN-07",
+      "title": "Creación y asignación de metas",
+      "requirement": "RF-04, gestión de metas institucionales y asignación de matrices.",
+      "expected": "El detalle de la meta muestra el indicador con objetivo 25,00. La asignación informa un funcionario nuevo y la columna Meta de Cumplimiento muestra 10,00 para el ítem del funcionario.",
+      "security": "Integridad y autorización de escritura por rol.",
+      "started_at_utc": "2026-12-10T14:59:04.995544+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "usuario": "qa-administrador",
+        "periodo": "QA B",
+        "delegacion": "QA Norte",
+        "cargo": "Cargo evaluable QA",
+        "funcionario": "Funcionario QA",
+        "meta": "Meta EV4 QA",
+        "indicador": "Visitas QA",
+        "unidad": "visitas",
+        "base": 0,
+        "objetivo": "25,00",
+        "ponderacion": "35,00 %",
+        "meta_matriz": "10,00"
+      },
+      "observed": [
+        "Visitas QA · 25,00 visitas (línea base 0,00)",
+        "Meta guardada.",
+        "Funcionarios asignados: 1. Ya asignados: 0.",
+        "Cumplimiento muestra Visitas de prueba con meta 10,00."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-07-meta-creada.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-07-asignacion.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-07-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 9.735
+    },
+    {
+      "id": "CN-08",
+      "title": "Actividad con evidencia",
+      "requirement": "RF-05, registro de actividad y revisión de respaldo.",
+      "expected": "La actividad conserva el vínculo con el PDF y el estado cambia de pendiente a aprobado después de la revisión.",
+      "security": "Integridad y separación entre registro y revisión.",
+      "started_at_utc": "2026-12-10T14:59:14.749588+00:00",
+      "stage": "interfaz",
+      "status": "Fallido",
+      "inputs": {
+        "usuario": "qa-funcionario",
+        "revisor": "qa-revisor",
+        "actividad": "Visita EV4 QA",
+        "fecha": "2026-12-10",
+        "item": "Visitas de prueba",
+        "contacto": "Contacto QA",
+        "telefono": "+56900000001",
+        "archivo": "evidencia-ficticia-ev4.pdf",
+        "bytes": 597
+      },
+      "observed": [],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-08-incidencia.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "last_page": "/agenda-tareas/",
+      "last_http_status": 200,
+      "error": "AssertionError: Fecha de Agenda no ingresada",
+      "classification": "Pendiente de diagnóstico",
+      "duration_seconds": 5.909
+    },
+    {
+      "id": "CN-09",
+      "title": "Consulta de resultados por período",
+      "requirement": "RF-06, consistencia de los resultados con el período activo.",
+      "expected": "QA A muestra 40,00 % y QA B, 80,00 %. Tras recargar permanecen QA B y su resultado.",
+      "security": "Integridad de la consulta.",
+      "started_at_utc": "2026-12-10T14:59:20.678645+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "usuario": "qa-funcionario",
+        "periodo_a": "QA A",
+        "periodo_b": "QA B",
+        "resultados": [
+          "40,00 %",
+          "80,00 %"
+        ]
+      },
+      "observed": [
+        "QA A: Cumplimiento: 40,00 %.",
+        "QA B: Cumplimiento: 80,00 %.",
+        "Después de recargar permanecieron QA B y su 80,00 %."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-09-periodo-a.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-09-periodo-b.png",
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-09-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 5.654
+    },
+    {
+      "id": "CN-10",
+      "title": "Cierre de sesión y protección de rutas",
+      "requirement": "RS-04, terminación de sesión.",
+      "expected": "Ambas rutas llevan al inicio de sesión y ninguna muestra datos privados.",
+      "security": "Confidencialidad, gestión de sesión y OWASP A07.",
+      "started_at_utc": "2026-12-10T14:59:26.353454+00:00",
+      "stage": "interfaz",
+      "status": "Fallido",
+      "inputs": {
+        "usuario": "qa-funcionario",
+        "rutas": [
+          "/inicio/",
+          "/atenciones/"
+        ],
+        "accion": "Salir desde el menú de usuario"
+      },
+      "observed": [],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T145752928611Z/CN-10-incidencia.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "last_page": "/atenciones/",
+      "last_http_status": 200,
+      "error": "TimeoutException: Message: #loginForm\nStacktrace:\nSymbols not available. Dumping unresolved backtrace:\n\t(No symbol) [0x7ff669159365]\n\t(No symbol) [0x7ff6690b2cf4]\n\t(No symbol) [0x7ff669bae64f]\n\t(No symbol) [0x7ff668e90b37]\n\t(No symbol) [0x7ff668e90dba]\n\t(No symbol) [0x7ff668ed16b7]\n\t(No symbol) [0x7ff668e86e6d]\n\t(No symbol) [0x7ff668ecf2d8]\n\t(No symbol) [0x7ff668e866ac]\n\t(No symbol) [0x7ff668e8588a]\n\t(No symbol) [0x7ff668e864d3]\n\t(No symbol) [0x7ff668fc9aef]\n\t(No symbol) [0x7ff668fd85c2]\n\t(No symbol) [0x7ff6691f1775]\n\t(No symbol) [0x7ff6691f7361]\n\t(No symbol) [0x7ff6690beb60]\n\t(No symbol) [0x7ff6690b9584]\n\t(No symbol) [0x7ff6690b96aa]\n\t(No symbol) [0x7ff6690aae78]\n\t(No symbol) [0x7ffff6eadda7]\n\t(No symbol) [0x7ffff7859c5c]\n",
+      "classification": "Pendiente de diagnóstico",
+      "duration_seconds": 15.472
+    }
+  ],
+  "runner_error": null
+}

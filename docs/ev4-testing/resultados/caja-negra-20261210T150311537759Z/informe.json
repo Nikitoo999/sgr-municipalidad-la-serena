@@ -1,0 +1,44 @@
+{
+  "started_at_utc": "2026-12-10T15:03:11.537759+00:00",
+  "duration_seconds": 9.932,
+  "revision": "9522aab928e3f68cb24c686d4cd7680dab7a353e",
+  "initial_plan_sha256": "ccbb55fb6869cc471548be2fc05bc292cd9e2fee504aa7e58407c1de0417565f",
+  "versions": {
+    "python": "3.11.9",
+    "django": "5.2.17",
+    "selenium": "4.54.0"
+  },
+  "counts": {
+    "Aprobado": 1,
+    "Fallido": 0,
+    "Bloqueado": 0,
+    "Ejecutadas": 1
+  },
+  "cases": [
+    {
+      "id": "CN-01",
+      "title": "Login válido",
+      "requirement": "RF-01, autenticación con credenciales válidas.",
+      "expected": "Se llega a `/inicio/` y aparece el nombre del funcionario ficticio en el menú de sesión.",
+      "security": "Confidencialidad, autenticación y OWASP A07.",
+      "started_at_utc": "2026-12-10T15:03:16.132867+00:00",
+      "stage": "interfaz",
+      "status": "Aprobado",
+      "inputs": {
+        "usuario": "qa-funcionario",
+        "clave": "válida de prueba"
+      },
+      "observed": [
+        "Destino /inicio/. Nombre del menú: Funcionario QA."
+      ],
+      "screenshots": [
+        "docs/ev4-testing/evidencias/caja-negra-20261210T150311537759Z/CN-01-aprobado.png"
+      ],
+      "edge": "158.0.4370.61",
+      "edgedriver": "158.0.4370.61 (933a6f1fcbadb6aa7d2048f66b7228145e38e68d)",
+      "duration_seconds": 5.22
+    }
+  ],
+  "findings": [],
+  "runner_error": null
+}

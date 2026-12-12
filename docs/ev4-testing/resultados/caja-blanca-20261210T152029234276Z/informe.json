@@ -1,0 +1,150 @@
+{
+  "scope": "caja blanca focal EV4",
+  "started_at_utc": "2026-12-10T15:20:29.235782+00:00",
+  "duration_seconds": 6.367,
+  "revision": "9522aab928e3f68cb24c686d4cd7680dab7a353e",
+  "initial_plan_sha256": "ccbb55fb6869cc471548be2fc05bc292cd9e2fee504aa7e58407c1de0417565f",
+  "versions": {
+    "python": "3.11.9",
+    "django": "5.2.17",
+    "coverage": "7.18.0"
+  },
+  "django_counts": {
+    "executed": 1,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 1
+  },
+  "errors": [],
+  "cases": {
+    "CB-09": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_crud_attentions.AttentionsTestCase.test_csrf_rechaza_alta_sin_token_y_con_token_persiste": {
+          "duration_seconds": 0.2642,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.2642,
+      "coverage": {
+        "django/middleware/csrf.py::CsrfViewMiddleware.process_view": {
+          "covered_lines": 12,
+          "num_statements": 21,
+          "covered_branches": 7,
+          "num_branches": 14,
+          "line_percent": 57.14,
+          "branch_percent": 50.0,
+          "missing_lines": [
+            416,
+            421,
+            432,
+            437,
+            438,
+            459,
+            460,
+            461,
+            462
+          ],
+          "missing_branches": [
+            [
+              415,
+              416
+            ],
+            [
+              420,
+              421
+            ],
+            [
+              427,
+              432
+            ],
+            [
+              436,
+              437
+            ],
+            [
+              437,
+              438
+            ],
+            [
+              437,
+              464
+            ],
+            [
+              441,
+              459
+            ]
+          ]
+        },
+        "django/middleware/csrf.py::CsrfViewMiddleware._check_token": {
+          "covered_lines": 16,
+          "num_statements": 27,
+          "covered_branches": 5,
+          "num_branches": 8,
+          "line_percent": 59.26,
+          "branch_percent": 62.5,
+          "missing_lines": [
+            355,
+            356,
+            362,
+            369,
+            374,
+            387,
+            393,
+            394,
+            395,
+            398,
+            399
+          ],
+          "missing_branches": [
+            [
+              358,
+              362
+            ],
+            [
+              366,
+              376
+            ],
+            [
+              397,
+              398
+            ]
+          ]
+        },
+        "portal/crud/attentions.py::AttentionCreateView.form_valid": {
+          "covered_lines": 15,
+          "num_statements": 17,
+          "covered_branches": 2,
+          "num_branches": 4,
+          "line_percent": 88.24,
+          "branch_percent": 50.0,
+          "missing_lines": [
+            689,
+            690
+          ],
+          "missing_branches": [
+            [
+              673,
+              688
+            ],
+            [
+              688,
+              689
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "selected_application_coverage": {
+    "functions": 1,
+    "covered_lines": 15,
+    "num_statements": 17,
+    "covered_branches": 2,
+    "num_branches": 4,
+    "line_percent": 88.24,
+    "branch_percent": 50.0
+  }
+}

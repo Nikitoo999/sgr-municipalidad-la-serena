@@ -1,0 +1,28 @@
+{
+  "scope": "regresión global",
+  "started_at_utc": "2026-12-10T15:14:31.221217+00:00",
+  "duration_seconds": 80.879,
+  "revision": "9522aab928e3f68cb24c686d4cd7680dab7a353e",
+  "initial_plan_sha256": "ccbb55fb6869cc471548be2fc05bc292cd9e2fee504aa7e58407c1de0417565f",
+  "versions": {
+    "python": "3.11.9",
+    "django": "5.2.17",
+    "coverage": "7.18.0"
+  },
+  "django_counts": {
+    "executed": 636,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 636
+  },
+  "errors": [],
+  "global_coverage": {
+    "covered_lines": 7255,
+    "num_statements": 8159,
+    "covered_branches": 1725,
+    "num_branches": 2320,
+    "line_percent": 88.92,
+    "branch_percent": 74.35
+  }
+}

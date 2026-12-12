@@ -1,18 +1,35 @@
 
 import re
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 from django.contrib.auth.hashers import check_password
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.cache import cache
-from django.test import TestCase, Client, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from portal.models import PasswordResetCode
 from portal.tests.utils import TEST_STORAGES
+
+
+class PasswordResetCodeValidityTests(SimpleTestCase):
+    def test_limites_de_vigencia_uso_e_intentos(self):
+        expires = datetime(2026, 10, 5, 15, tzinfo=UTC)
+        margin = timedelta(microseconds=1)
+        variants = (
+            ("antes", expires - margin, None, 4, True),
+            ("igual", expires, None, 4, True),
+            ("después", expires + margin, None, 4, False),
+            ("usado", expires - margin, expires - margin, 4, False),
+            ("agotado", expires - margin, None, 5, False),
+        )
+        for name, now, used_at, attempts, expected in variants:
+            with self.subTest(name=name), mock.patch("portal.models.timezone.now", return_value=now):
+                code = PasswordResetCode(expires_at=expires, used_at=used_at, attempts=attempts, max_attempts=5)
+                self.assertIs(code.is_valid(), expected)
 
 
 @override_settings(
@@ -90,17 +107,17 @@ class LoginTests(TestCase):
 
     # --- Bloqueo por intentos ---
     def test_login_bloqueo_por_intentos(self):
-        # 5 intentos fallidos
-        for i in range(5):
-            resp = self.client.post(reverse('login'), {
-                'username': 'admin_demo',
-                'password': 'clave_mala'
-            }, follow=True)
-        messages = [str(m) for m in resp.context['messages']]
-        self.assertIn(
-            'Has superado el límite de intentos. Espera 10 minutos antes de volver a intentar.',
-            messages
-        )
+        rejected = "El usuario o la contraseña no son correctos."
+        blocked = "Has superado el límite de intentos. Espera 10 minutos antes de volver a intentar."
+        for attempt in range(1, 6):
+            with self.subTest(attempt=attempt):
+                resp = self.client.post(reverse("login"), {
+                    "username": self.user.username,
+                    "password": "clave_mala",
+                }, follow=True)
+                self.assertEqual([str(message) for message in resp.context["messages"]],
+                                 [blocked if attempt == 5 else rejected])
+                self.assertNotIn("_auth_user_id", self.client.session)
 
     # --- Bloqueo vigente aunque la clave sea correcta ---
     def test_login_bloqueo_con_clave_correcta_rechazado(self):

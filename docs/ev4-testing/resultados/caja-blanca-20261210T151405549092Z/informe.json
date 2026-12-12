@@ -1,0 +1,718 @@
+{
+  "scope": "caja blanca focal EV4",
+  "started_at_utc": "2026-12-10T15:14:05.550092+00:00",
+  "duration_seconds": 7.18,
+  "revision": "9522aab928e3f68cb24c686d4cd7680dab7a353e",
+  "initial_plan_sha256": "ccbb55fb6869cc471548be2fc05bc292cd9e2fee504aa7e58407c1de0417565f",
+  "versions": {
+    "python": "3.11.9",
+    "django": "5.2.17",
+    "coverage": "7.18.0"
+  },
+  "django_counts": {
+    "executed": 14,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 14
+  },
+  "errors": [],
+  "cases": {
+    "CB-01": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_permission_matrix.PermissionMatrixParametrizedTests.test_matriz_permisos": {
+          "duration_seconds": 0.1381,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.1381,
+      "coverage": {
+        "portal/access.py::has_permission": {
+          "covered_lines": 5,
+          "num_statements": 6,
+          "covered_branches": 3,
+          "num_branches": 4,
+          "line_percent": 83.33,
+          "branch_percent": 75.0,
+          "missing_lines": [
+            127
+          ],
+          "missing_branches": [
+            [
+              126,
+              127
+            ]
+          ]
+        }
+      }
+    },
+    "CB-02": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_cumplimiento.CumplimientoTests.test_maximo_siete_actividades_por_dia": {
+          "duration_seconds": 0.0496,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.0496,
+      "coverage": {
+        "operaciones/calculos.py::registros_contados": {
+          "covered_lines": 9,
+          "num_statements": 10,
+          "covered_branches": 5,
+          "num_branches": 6,
+          "line_percent": 90.0,
+          "branch_percent": 83.33,
+          "missing_lines": [
+            215
+          ],
+          "missing_branches": [
+            [
+              214,
+              215
+            ]
+          ]
+        }
+      }
+    },
+    "CB-03": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_cumplimiento.FormulasTests.test_tope_de_120_por_ciento": {
+          "duration_seconds": 0.0003,
+          "status": "Aprobado",
+          "errors": []
+        },
+        "portal.tests.test_metas_dashboard.MetasDashboardTests.test_tope_global_aun_con_bonificaciones": {
+          "duration_seconds": 0.0272,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.0275,
+      "coverage": {
+        "operaciones/calculos.py::puntaje_item": {
+          "covered_lines": 2,
+          "num_statements": 2,
+          "covered_branches": 0,
+          "num_branches": 0,
+          "line_percent": 100.0,
+          "branch_percent": null,
+          "missing_lines": [],
+          "missing_branches": []
+        },
+        "operaciones/calculos.py::calcular_cumplimiento": {
+          "covered_lines": 32,
+          "num_statements": 42,
+          "covered_branches": 6,
+          "num_branches": 14,
+          "line_percent": 76.19,
+          "branch_percent": 42.86,
+          "missing_lines": [
+            309,
+            310,
+            311,
+            312,
+            316,
+            331,
+            332,
+            333,
+            334,
+            335
+          ],
+          "missing_branches": [
+            [
+              308,
+              309
+            ],
+            [
+              310,
+              311
+            ],
+            [
+              310,
+              312
+            ],
+            [
+              315,
+              316
+            ],
+            [
+              317,
+              319
+            ],
+            [
+              330,
+              331
+            ],
+            [
+              331,
+              332
+            ],
+            [
+              331,
+              334
+            ]
+          ]
+        }
+      }
+    },
+    "CB-04": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_metas_dashboard.MetasDashboardTests.test_ausencias_solapadas_y_limites_del_semaforo": {
+          "duration_seconds": 0.0291,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.0291,
+      "coverage": {
+        "operaciones/calculos.py::dias_libres": {
+          "covered_lines": 9,
+          "num_statements": 10,
+          "covered_branches": 3,
+          "num_branches": 4,
+          "line_percent": 90.0,
+          "branch_percent": 75.0,
+          "missing_lines": [
+            60
+          ],
+          "missing_branches": [
+            [
+              57,
+              60
+            ]
+          ]
+        },
+        "operaciones/calculos.py::factor_ajuste": {
+          "covered_lines": 4,
+          "num_statements": 5,
+          "covered_branches": 1,
+          "num_branches": 2,
+          "line_percent": 80.0,
+          "branch_percent": 50.0,
+          "missing_lines": [
+            81
+          ],
+          "missing_branches": [
+            [
+              80,
+              81
+            ]
+          ]
+        },
+        "operaciones/calculos.py::meta_ajustada": {
+          "covered_lines": 1,
+          "num_statements": 1,
+          "covered_branches": 0,
+          "num_branches": 0,
+          "line_percent": 100.0,
+          "branch_percent": null,
+          "missing_lines": [],
+          "missing_branches": []
+        }
+      }
+    },
+    "CB-05": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_metas_dashboard.MetasDashboardTests.test_asignacion_individual_masiva_idempotente_y_precedencia": {
+          "duration_seconds": 0.2791,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.2791,
+      "coverage": {
+        "operaciones/metas.py::asignar_matriz": {
+          "covered_lines": 13,
+          "num_statements": 16,
+          "covered_branches": 5,
+          "num_branches": 8,
+          "line_percent": 81.25,
+          "branch_percent": 62.5,
+          "missing_lines": [
+            55,
+            58,
+            64
+          ],
+          "missing_branches": [
+            [
+              54,
+              55
+            ],
+            [
+              57,
+              58
+            ],
+            [
+              63,
+              64
+            ]
+          ]
+        }
+      }
+    },
+    "CB-06": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_metas_dashboard.MetasDashboardTests.test_meta_con_tareas_y_meta_cerrada_conservan_sus_datos": {
+          "duration_seconds": 0.1719,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.1719,
+      "coverage": {
+        "portal/institutional_goals.py::InstitutionalGoalView.get": {
+          "covered_lines": 4,
+          "num_statements": 7,
+          "covered_branches": 2,
+          "num_branches": 4,
+          "line_percent": 57.14,
+          "branch_percent": 50.0,
+          "missing_lines": [
+            102,
+            107,
+            108
+          ],
+          "missing_branches": [
+            [
+              101,
+              102
+            ],
+            [
+              103,
+              107
+            ]
+          ]
+        },
+        "portal/institutional_goals.py::InstitutionalGoalView.post": {
+          "covered_lines": 21,
+          "num_statements": 31,
+          "covered_branches": 9,
+          "num_branches": 18,
+          "line_percent": 67.74,
+          "branch_percent": 50.0,
+          "missing_lines": [
+            113,
+            121,
+            122,
+            123,
+            124,
+            125,
+            132,
+            134,
+            136,
+            144
+          ],
+          "missing_branches": [
+            [
+              112,
+              113
+            ],
+            [
+              115,
+              118
+            ],
+            [
+              119,
+              121
+            ],
+            [
+              121,
+              122
+            ],
+            [
+              121,
+              126
+            ],
+            [
+              130,
+              144
+            ],
+            [
+              131,
+              132
+            ],
+            [
+              133,
+              134
+            ],
+            [
+              135,
+              136
+            ]
+          ]
+        }
+      }
+    },
+    "CB-07": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_metas_dashboard.MetasDashboardTests.test_cierre_conserva_resultado_nombre_y_alcance_historico": {
+          "duration_seconds": 0.1218,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.1218,
+      "coverage": {
+        "operaciones/periodos.py::cerrar_trimestre": {
+          "covered_lines": 42,
+          "num_statements": 55,
+          "covered_branches": 14,
+          "num_branches": 22,
+          "line_percent": 76.36,
+          "branch_percent": 63.64,
+          "missing_lines": [
+            117,
+            120,
+            122,
+            156,
+            157,
+            158,
+            159,
+            160,
+            161,
+            162,
+            175,
+            187,
+            192
+          ],
+          "missing_branches": [
+            [
+              116,
+              117
+            ],
+            [
+              119,
+              120
+            ],
+            [
+              121,
+              122
+            ],
+            [
+              147,
+              149
+            ],
+            [
+              155,
+              156
+            ],
+            [
+              172,
+              174
+            ],
+            [
+              174,
+              175
+            ],
+            [
+              186,
+              187
+            ]
+          ]
+        },
+        "operaciones/resultados_metas.py::capturar_resultados": {
+          "covered_lines": 14,
+          "num_statements": 14,
+          "covered_branches": 3,
+          "num_branches": 4,
+          "line_percent": 100.0,
+          "branch_percent": 75.0,
+          "missing_lines": [],
+          "missing_branches": [
+            [
+              84,
+              80
+            ]
+          ]
+        },
+        "operaciones/calculos.py::calcular_cumplimiento": {
+          "covered_lines": 35,
+          "num_statements": 42,
+          "covered_branches": 9,
+          "num_branches": 14,
+          "line_percent": 83.33,
+          "branch_percent": 64.29,
+          "missing_lines": [
+            316,
+            318,
+            331,
+            332,
+            333,
+            334,
+            335
+          ],
+          "missing_branches": [
+            [
+              315,
+              316
+            ],
+            [
+              317,
+              318
+            ],
+            [
+              330,
+              331
+            ],
+            [
+              331,
+              332
+            ],
+            [
+              331,
+              334
+            ]
+          ]
+        }
+      }
+    },
+    "CB-08": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_auth.PasswordResetCodeValidityTests.test_limites_de_vigencia_uso_e_intentos": {
+          "duration_seconds": 0.0022,
+          "status": "Aprobado",
+          "errors": []
+        },
+        "portal.tests.test_auth.PasswordRecoveryTests.test_recovery_codigo_vencido": {
+          "duration_seconds": 0.0341,
+          "status": "Aprobado",
+          "errors": []
+        },
+        "portal.tests.test_auth.PasswordRecoveryTests.test_recovery_codigo_usado_no_reutilizable": {
+          "duration_seconds": 0.0078,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.0441,
+      "coverage": {
+        "portal/models.py::PasswordResetCode.is_valid": {
+          "covered_lines": 3,
+          "num_statements": 3,
+          "covered_branches": 2,
+          "num_branches": 2,
+          "line_percent": 100.0,
+          "branch_percent": 100.0,
+          "missing_lines": [],
+          "missing_branches": []
+        },
+        "portal/models.py::PasswordResetCode.is_expired": {
+          "covered_lines": 2,
+          "num_statements": 2,
+          "covered_branches": 0,
+          "num_branches": 0,
+          "line_percent": 100.0,
+          "branch_percent": null,
+          "missing_lines": [],
+          "missing_branches": []
+        },
+        "portal/models.py::PasswordResetCode.is_used": {
+          "covered_lines": 1,
+          "num_statements": 1,
+          "covered_branches": 0,
+          "num_branches": 0,
+          "line_percent": 100.0,
+          "branch_percent": null,
+          "missing_lines": [],
+          "missing_branches": []
+        }
+      }
+    },
+    "CB-09": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_crud_attentions.AttentionsTestCase.test_csrf_rechaza_alta_sin_token_y_con_token_persiste": {
+          "duration_seconds": 0.1122,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.1122,
+      "coverage": {
+        "django/middleware/csrf.py::CsrfViewMiddleware.process_view": {
+          "covered_lines": 12,
+          "num_statements": 21,
+          "covered_branches": 7,
+          "num_branches": 14,
+          "line_percent": 57.14,
+          "branch_percent": 50.0,
+          "missing_lines": [
+            416,
+            421,
+            432,
+            437,
+            438,
+            459,
+            460,
+            461,
+            462
+          ],
+          "missing_branches": [
+            [
+              415,
+              416
+            ],
+            [
+              420,
+              421
+            ],
+            [
+              427,
+              432
+            ],
+            [
+              436,
+              437
+            ],
+            [
+              437,
+              438
+            ],
+            [
+              437,
+              464
+            ],
+            [
+              441,
+              459
+            ]
+          ]
+        },
+        "django/middleware/csrf.py::CsrfViewMiddleware._check_token": {
+          "covered_lines": 16,
+          "num_statements": 27,
+          "covered_branches": 5,
+          "num_branches": 8,
+          "line_percent": 59.26,
+          "branch_percent": 62.5,
+          "missing_lines": [
+            355,
+            356,
+            362,
+            369,
+            374,
+            387,
+            393,
+            394,
+            395,
+            398,
+            399
+          ],
+          "missing_branches": [
+            [
+              358,
+              362
+            ],
+            [
+              366,
+              376
+            ],
+            [
+              397,
+              398
+            ]
+          ]
+        },
+        "portal/crud/attentions.py::AttentionCreateView.form_valid": {
+          "covered_lines": 15,
+          "num_statements": 17,
+          "covered_branches": 2,
+          "num_branches": 4,
+          "line_percent": 88.24,
+          "branch_percent": 50.0,
+          "missing_lines": [
+            689,
+            690
+          ],
+          "missing_branches": [
+            [
+              673,
+              688
+            ],
+            [
+              688,
+              689
+            ]
+          ]
+        }
+      }
+    },
+    "CB-10": {
+      "status": "Aprobado",
+      "tests": {
+        "portal.tests.test_realtime.AttentionEventEmissionTests.test_sin_redis_la_atencion_igual_se_guarda": {
+          "duration_seconds": 0.0526,
+          "status": "Aprobado",
+          "errors": []
+        },
+        "portal.tests.test_realtime.AttentionEventEmissionTests.test_attention_create_emits_event": {
+          "duration_seconds": 0.0396,
+          "status": "Aprobado",
+          "errors": []
+        }
+      },
+      "duration_seconds": 0.0922,
+      "coverage": {
+        "portal/crud/attentions.py::AttentionCreateView.form_valid": {
+          "covered_lines": 15,
+          "num_statements": 17,
+          "covered_branches": 2,
+          "num_branches": 4,
+          "line_percent": 88.24,
+          "branch_percent": 50.0,
+          "missing_lines": [
+            689,
+            690
+          ],
+          "missing_branches": [
+            [
+              673,
+              688
+            ],
+            [
+              688,
+              689
+            ]
+          ]
+        },
+        "portal/crud/attentions.py::_send_attention_event": {
+          "covered_lines": 5,
+          "num_statements": 6,
+          "covered_branches": 1,
+          "num_branches": 2,
+          "line_percent": 83.33,
+          "branch_percent": 50.0,
+          "missing_lines": [
+            640
+          ],
+          "missing_branches": [
+            [
+              639,
+              640
+            ]
+          ]
+        },
+        "portal/crud/attentions.py::_broadcast_attention": {
+          "covered_lines": 4,
+          "num_statements": 4,
+          "covered_branches": 0,
+          "num_branches": 0,
+          "line_percent": 100.0,
+          "branch_percent": null,
+          "missing_lines": [],
+          "missing_branches": []
+        }
+      }
+    }
+  }
+}
