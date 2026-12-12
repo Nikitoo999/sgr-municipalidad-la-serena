@@ -372,6 +372,60 @@ def _seed_demo_tubos(delegs, hoy):
         )
 
 
+def _seed_movil_task(employee, delegation, goal, hoy):
+    """Crea el compromiso de tarea usado por la PWA móvil de demostración."""
+    from operaciones.models import TubeEntry, TubeStatusChange
+
+    task, _ = Task.objects.update_or_create(
+        title="Seguimiento móvil de evidencia (DEMO)",
+        goal=goal,
+        defaults={
+            "description": "Actividad de demostración para subir evidencia desde la PWA.",
+            "due_date": goal.period.start_date + timedelta(days=15),
+            "status": "Pendiente",
+            "assigned_to": employee,
+        },
+    )
+    Activity.objects.get_or_create(
+        task=task,
+        name="Registro fotográfico móvil",
+        defaults={"execution_date": hoy},
+    )
+
+    entry, created = TubeEntry.objects.get_or_create(
+        title="Seguimiento móvil de evidencia (DEMO)",
+        defaults={
+            "delegation": delegation,
+            "requester": "Sistema",
+            "responsible": employee,
+            "request_date": hoy,
+            "due_date": hoy + timedelta(days=3),
+            "status": TubeEntry.Status.PENDING,
+            "source_task": task,
+            "notes": "Compromiso de tarea para validar la PWA móvil.",
+        },
+    )
+    if not created:
+        changes = []
+        for field, value in (
+            ("delegation", delegation),
+            ("responsible", employee),
+            ("source_task", task),
+        ):
+            if getattr(entry, field + "_id") != value.pk:
+                setattr(entry, field, value)
+                changes.append(field)
+        if changes:
+            entry.save(update_fields=changes + ["updated_at"])
+    else:
+        TubeStatusChange.objects.create(
+            entry=entry,
+            kind=TubeStatusChange.Kind.CREATED,
+            to_value=entry.get_status_display(),
+            notes="Ingreso desde la demostración móvil.",
+        )
+
+
 def _assign_demo_positions():
     """Asigna cargo a los funcionarios demo que aún no lo tienen (idempotente).
 
@@ -772,7 +826,16 @@ class Command(BaseCommand):
 
         # Delegado y funcionario en DEL01 (Centro).
         demo_employee(demo_user("delegado", "Delegada", "Centro"), "10.000.112-7", "Centro", "ROL03")
-        demo_employee(demo_user("funcionario", "Funcionaria", "Centro"), "10.000.113-5", "Centro", "ROL04")
+        funcionario = demo_employee(
+            demo_user("funcionario", "Funcionaria", "Centro"),
+            "10.000.113-5", "Centro", "ROL04",
+        )
+        _seed_movil_task(
+            funcionario,
+            delegs["Centro"],
+            goals["Atención territorial y operativos"],
+            hoy,
+        )
 
         # Al menos un delegado y un funcionario en DEL02 (Avenida del Mar).
         demo_employee(

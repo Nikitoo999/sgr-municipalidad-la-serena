@@ -24,6 +24,7 @@ from .tubes_views import (
     TubeCloseView, TubeCommentView, TubeCreateView, TubeDetailView, TubeListView,
     TubeReassignView, TubeRescheduleView, TubeStatusView,
 )
+from .api import urls as api_urls
 from .reports_views import ReportsChartsView, ReportsView
 
 from .crud import registered_modules
@@ -39,6 +40,7 @@ from .views import (
     PasswordResetResendView,
     PasswordResetConfirmView,
 )
+from .views_movil import movil_shell, movil_sw, movil_manifest
 
 
 def _placeholder_kwargs(module):
@@ -121,6 +123,10 @@ urlpatterns = [
     path('', include('portal.crud.urls')),
     path('reportes/', ReportsView.as_view(), name='reports'),
     path('reportes/graficos/', ReportsChartsView.as_view(), name='reports_charts'),
+    path('api/v1/', include(api_urls)),
+    path('movil/', movil_shell, name='movil_shell'),
+    path('movil/sw.js', movil_sw, name='movil_sw'),
+    path('movil/manifest.webmanifest', movil_manifest, name='movil_manifest'),
 ]
 
 # Generar placeholders para módulos que no tienen CRUD ni vistas propias.
