@@ -1,7 +1,8 @@
-from datetime import date
+from datetime import date, datetime
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from operaciones.models import Employee, Task, TubeEntry
 from portal.tests.helpers import (
@@ -176,7 +177,7 @@ class PendingTransferExecuteViewTests(TestCase):
 
     def test_traspaso_tarea_soft_deleted_es_404(self):
         # Marcar t_origen como soft-deleted
-        self.t_origen.deleted_at = date(2026, 11, 1)
+        self.t_origen.deleted_at = timezone.make_aware(datetime(2026, 11, 1))
         self.t_origen.save()
         self.login()
         self.set_active(self.d1)

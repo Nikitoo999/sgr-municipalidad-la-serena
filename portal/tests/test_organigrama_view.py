@@ -1,7 +1,8 @@
-from datetime import date
+from datetime import date, datetime
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from operaciones.models import Employee
 from portal.tests.helpers import (
@@ -152,7 +153,7 @@ class OrganigramViewTests(TestCase):
         self.login()
         self.set_active(None)  # ALL_DELEGATIONS
         # Marcar emp_d2 como soft-deleted.
-        self.emp_d2.deleted_at = date(2026, 11, 1)
+        self.emp_d2.deleted_at = timezone.make_aware(datetime(2026, 11, 1))
         self.emp_d2.save()
         resp = self.client.get(reverse("organigrama"))
         self.assertEqual(resp.status_code, 200)
