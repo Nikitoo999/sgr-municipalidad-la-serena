@@ -5,13 +5,13 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from operaciones.calculos import calcular_cumplimiento, registros_contados, semaforo
+from operaciones.calculos import calcular_cumplimiento, dias_libres, factor_ajuste, registros_contados, semaforo
 from operaciones.models import (
     Activity, EmployeeDayOff, EmployeeFeedback, EmployeeGoalAssignment, Evidence, PeriodTransfer, Task, TubeEntry,
 )
 from operaciones.periodos import cerrar_trimestre
 from portal.dashboard import serie_ritmo
-from sgr_core.models import InstitutionalGoal, Period, Position, PositionItemGoal, ProjectItem, RolePermission
+from sgr_core.models import InstitutionalGoal, MeasurementItem, Period, Position, PositionItemGoal, ProjectItem, RolePermission
 
 from .helpers import TEST_STORAGES, ensure_roles, make_delegation, make_employee, make_user
 
@@ -107,11 +107,26 @@ class MetasDashboardTests(TestCase):
         disable = reverse("institutional_goal_disable", args=[self.goal.pk])
         self.assertEqual(self.client.post(disable).status_code, 302)
         self.assertTrue(InstitutionalGoal.alive.filter(pk=self.goal.pk).exists())
-        cerrar_trimestre(self.period, self.next_period, self.admin)
+        indicator = MeasurementItem.objects.create(
+            goal=self.goal, name="Visitas", unit_of_measure="visitas", baseline=0, target_value=10,
+        )
         edit = reverse("institutional_goal_edit", args=[self.goal.pk])
-        self.assertContains(self.client.get(edit), "Período cerrado")
-        self.assertEqual(self.client.post(edit, self._goal_data()).status_code, 404)
+        data = self._goal_data(**{"items-INITIAL_FORMS": 1, "items-0-id": indicator.pk})
+        self.assertEqual(self.client.post(edit, {**data, "items-0-target_value": "12.00"}).status_code, 302)
+        self.goal.refresh_from_db()
+        indicator.refresh_from_db()
+        self.assertEqual((self.goal.name, indicator.target_value), ("Meta de cobertura", Decimal("12.00")))
+
+        cerrar_trimestre(self.period, self.next_period, self.admin)
+        closed = self.client.get(edit)
+        self.assertContains(closed, "Período cerrado")
+        self.assertNotContains(closed, "Guardar meta")
+        rejected = {**data, "name": "Edición fuera de período", "items-0-target_value": "13.00"}
+        self.assertEqual(self.client.post(edit, rejected).status_code, 404)
         self.assertEqual(self.client.post(disable).status_code, 404)
+        self.goal.refresh_from_db()
+        indicator.refresh_from_db()
+        self.assertEqual((self.goal.name, indicator.target_value), ("Meta de cobertura", Decimal("12.00")))
 
     def test_matriz_valida_precision_y_conserva_fila_desactivada(self):
         self.client.force_login(self.admin)
@@ -198,13 +213,22 @@ class MetasDashboardTests(TestCase):
 
     def test_ausencias_solapadas_y_limites_del_semaforo(self):
         self.period.start_date, self.period.end_date = date(2026, 10, 5), date(2026, 10, 9)
+        self.assertEqual(dias_libres(self.ana, self.period), set())
+        self.assertEqual(factor_ajuste(self.ana, self.period), Decimal("1"))
+        control = calcular_cumplimiento(self.ana, self.period, date(2026, 10, 8))
+        self.assertEqual(control["items"][0]["meta"], Decimal("10.00"))
         for start, end in ((5, 6), (6, 7)):
             EmployeeDayOff.objects.create(
                 employee=self.ana, kind=EmployeeDayOff.Kind.VACATION,
                 start_date=date(2026, 10, start), end_date=date(2026, 10, end),
             )
+        self.assertEqual(dias_libres(self.ana, self.period), {date(2026, 10, day) for day in (5, 6, 7)})
+        self.assertEqual(factor_ajuste(self.ana, self.period), Decimal("0.40"))
         result = calcular_cumplimiento(self.ana, self.period, date(2026, 10, 8))
-        self.assertEqual((result["libres"], result["items"][0]["meta"], result["esperado"]), (3, 4, Decimal("0.5")))
+        self.assertEqual(
+            (result["libres"], result["items"][0]["meta"], result["esperado"]),
+            (3, Decimal("4.00"), Decimal("0.5")),
+        )
         self.assertEqual(semaforo(Decimal("0.2999"), Decimal("0.5")), "rojo")
         self.assertEqual(semaforo(Decimal("0.3"), Decimal("0.5")), "amarillo")
         self.assertEqual(semaforo(Decimal("0.5"), Decimal("0.5")), "verde")
@@ -224,15 +248,18 @@ class MetasDashboardTests(TestCase):
         transfer = PeriodTransfer.objects.get(origin=self.period, tube__source_task=self.task)
         self.assertEqual((transfer.destination_id, transfer.tube.carried_to_period_id),
                          (self.next_period.pk, self.next_period.pk))
+        initial = calcular_cumplimiento(self.ana, self.period, self.period.end_date, delegation_id=self.d1.pk)
+        self.assertEqual(initial["porcentaje"], Decimal("10.00"))
+        self.assertEqual(initial["registros"], [(date(2026, 10, 5), self.item.pk)])
         self.ana.delegation = self.d3
         self.ana.position = None
         self.ana.save()
         ProjectItem.objects.filter(pk=self.item.pk).update(name="Nombre posterior")
         Evidence.objects.filter(activity__task=self.task).update(is_validated=False)
         result = calcular_cumplimiento(self.ana, self.period, self.period.end_date, delegation_id=self.d1.pk)
-        self.assertEqual((result["porcentaje"], result["items"][0]["item"].name),
-                         (Decimal("10.00"), "Visitas contabilizadas"))
-        self.assertEqual(result["registros"], [(date(2026, 10, 5), self.item.pk)])
+        self.assertEqual(result["porcentaje"], initial["porcentaje"])
+        self.assertEqual(result["items"][0]["item"].name, "Visitas contabilizadas")
+        self.assertEqual(result["registros"], initial["registros"])
         self.assertFalse(calcular_cumplimiento(self.ana, self.period, delegation_id=self.d3.pk)["items"])
         self.client.force_login(self.delegado.user)
         page = self.client.get(reverse("home"), {"periodo": self.period.pk})

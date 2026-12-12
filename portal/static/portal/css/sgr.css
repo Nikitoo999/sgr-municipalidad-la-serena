@@ -366,6 +366,9 @@ body.smodal-open{overflow:hidden}
   .who,.user-trigger{gap:4px}
   .who{min-width:0}
   .deleg-switch{gap:3px;padding-inline:5px}
+  .deleg-switch:not(.period-switch){flex:0 1 auto;min-width:0}
+  .deleg-switch:not(.period-switch) select{min-width:0;text-overflow:ellipsis}
+  .deleg-switch:not(.period-switch) .ds-tx{min-width:0;white-space:normal;overflow-wrap:anywhere}
   .deleg-switch .ds-caret,.deleg-switch .ds-lock{width:9px}
   .deleg-switch:not(.period-switch) .ds-lock svg{width:9px}
   .period-switch{flex:0 1 auto}

@@ -9,8 +9,9 @@ Las reglas del Bloque 2B tienen su propio archivo (test_atenciones_bloque2b).
 """
 
 import io
+import re
 
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from openpyxl import load_workbook
@@ -112,6 +113,48 @@ class AttentionsTestCase(TestCase):
         }
         data.update(extra)
         return data
+
+    def test_csrf_rechaza_alta_sin_token_y_con_token_persiste(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.funcionario.user)
+        url = reverse("attentions_new")
+        page = client.get(url)
+        self.assertEqual(page.status_code, 200)
+        token = re.search(rb'name="csrfmiddlewaretoken" value="([^"]+)"', page.content)
+        self.assertIsNotNone(token)
+        initial_ids = set(Attention.objects.values_list("pk", flat=True))
+        rejected = "Atención ficticia EV4 sin token."
+        control = "Atención ficticia EV4 con token."
+
+        response = client.post(url, self._post_data(description=rejected))
+        self.assertEqual(response.status_code, 403)
+        self.assertSetEqual(set(Attention.objects.values_list("pk", flat=True)), initial_ids)
+        self.assertFalse(Attention.objects.filter(description=rejected).exists())
+
+        response = client.post(url, self._post_data(
+            description=control, csrfmiddlewaretoken=token[1].decode("ascii"),
+        ))
+        self.assertEqual(response.status_code, 302)
+        new_records = Attention.objects.exclude(pk__in=initial_ids)
+        self.assertEqual(list(new_records.values_list("description", flat=True)), [control])
+        self.assertEqual(new_records.get().responsible_id, self.funcionario.user_id)
+
+    def test_busqueda_literal_conserva_alcance_y_registros(self):
+        own, remote = self.att_funcionario_d1, self.att_d2
+        self.vecino.full_name = "Ana QA O'Neil"
+        self.vecino.save(update_fields=["full_name"])
+        before = list(Attention.objects.order_by("pk").values())
+        self.client.force_login(self.funcionario.user)
+        for query, expected in (
+            (f"{own.number} O'Neil", [own.pk]),
+            (f"{remote.number} O'Neil", []),
+            ("O'Neil informe SELECT", []),
+        ):
+            with self.subTest(query=query):
+                response = self.client.get(reverse("attentions"), {"q": query})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual([row["pk"] for row in response.context["rows"]], expected)
+        self.assertEqual(list(Attention.objects.order_by("pk").values()), before)
 
     # ---------------------------------------------------------------
     # Alcance por rol

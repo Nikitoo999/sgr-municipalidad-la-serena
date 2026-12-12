@@ -213,11 +213,25 @@ class AttentionEventEmissionTests(TestCase):
 
         with mock.patch("portal.crud.attentions.get_channel_layer", return_value=_BrokenLayer()):
             self.client.login(username="coordinador", password=DEMO_PASSWORD)
-            with self.assertLogs("portal.crud.attentions", level="WARNING"):
+            with self.assertLogs("portal.crud.attentions", level="WARNING") as logs:
                 with self.captureOnCommitCallbacks(execute=True):
                     resp = self.client.post(reverse("attentions_new"), self._post_data())
         self.assertEqual(resp.status_code, 302)
-        self.assertTrue(Neighbor.objects.get(pk=self.vecino.pk).attentions.exists())
+        records = self.vecino.attentions.filter(description=self._post_data()["description"])
+        self.assertEqual(records.count(), 1)
+        attention = records.get()
+        self.assertTrue(any(
+            entry.levelname == "WARNING"
+            and f"No se pudo emitir en vivo la atención {attention.pk}" == entry.getMessage()
+            for entry in logs.records
+        ))
+
+    def test_atenciones_siguen_disponibles_despues_de_un_404(self):
+        self.client.force_login(self.coordinador.user)
+        listing = reverse("attentions")
+        self.assertEqual(self.client.get(listing).status_code, 200)
+        self.assertEqual(self.client.get(reverse("attentions_detail", args=[999999])).status_code, 404)
+        self.assertContains(self.client.get(listing), "Atenciones")
 
     def _post_data(self):
         return {

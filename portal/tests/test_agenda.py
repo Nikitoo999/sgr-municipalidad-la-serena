@@ -1,6 +1,7 @@
 import shutil
 import tempfile
 from datetime import date
+from pathlib import Path
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -108,6 +109,19 @@ class AgendaTests(TestCase):
         self.assertFalse(Evidence.objects.filter(activity=self.act).exists())
         self.act.refresh_from_db()
         self.assertEqual(self.act.status, Activity.Status.PENDING)
+
+    def test_pdf_con_extension_jpg_no_persiste(self):
+        self.login("ana")
+        document = Path(__file__).with_name("fixtures") / "ev4-documento.pdf"
+        upload = SimpleUploadedFile("respaldo.jpg", document.read_bytes(), content_type="image/jpeg")
+        before = {path for path in Path(MEDIA_TMP).rglob("*") if path.is_file()}
+        response = self.client.post(reverse("evidence_create", args=[self.act.pk]), {"file": upload}, follow=True)
+        messages = [str(message) for message in response.context["messages"]]
+        self.assertTrue(any("Envíe una imagen válida" in message for message in messages), messages)
+        self.act.refresh_from_db()
+        self.assertEqual(self.act.status, Activity.Status.PENDING)
+        self.assertFalse(Evidence.objects.filter(activity=self.act).exists())
+        self.assertEqual({path for path in Path(MEDIA_TMP).rglob("*") if path.is_file()}, before)
 
     def test_no_se_puede_subir_evidencia_a_otra_delegacion(self):
         otra = Activity.objects.create(task=self.t2, name="Ajena", execution_date=date(2026, 11, 6))
