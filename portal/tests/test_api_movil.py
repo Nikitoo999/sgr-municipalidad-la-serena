@@ -302,6 +302,8 @@ class ApiMovilEvidenceTests(TestCase):
         )
         self.assertTrue(evidence["is_validated"])
         self.assertEqual(evidence["review_status"], "approved")
+        self.assertEqual(evidence["review_status_label"], "Aprobada")
+        self.assertEqual(response.json()["actividades"][0]["status_label"], "Ingresada")
 
         file_response = self.client.get(
             evidence["file_url"],
@@ -367,15 +369,37 @@ class ApiMovilEvidenceTests(TestCase):
         self.assertIn("foto", response.json()["errors"])
 
     def test_funcionario_asignado_puede_subir_evidencia_valida(self):
+        activity = Activity.objects.create(
+            task=self.entry.source_task,
+            name="Inspección de luminarias",
+            execution_date=date(2026, 2, 3),
+        )
         response = self.client.post(
             f"/api/v1/compromisos/{self.entry.pk}/evidencia/",
-            {"actividad_id": self.evidence.activity_id, "foto": png_upload("nueva.png")},
+            {"actividad_id": activity.pk, "foto": png_upload("nueva.png")},
             HTTP_AUTHORIZATION=f"Bearer {self.token}",
         )
 
         self.assertEqual(response.status_code, 200)
         nueva = Evidence.objects.get(pk=response.json()["evidencia_id"])
         self.assertEqual(nueva.submitted_by, self.employee)
+        activity.refresh_from_db()
+        self.entry.source_task.refresh_from_db()
+        self.entry.refresh_from_db()
+        self.assertEqual(activity.status, Activity.Status.IN_PROGRESS)
+        self.assertEqual(self.entry.source_task.status, "En Progreso")
+        self.assertEqual(self.entry.status, TubeEntry.Status.IN_PROGRESS)
+
+    def test_carga_rechaza_duplicar_evidencia_aprobada(self):
+        response = self.client.post(
+            f"/api/v1/compromisos/{self.entry.pk}/evidencia/",
+            {"actividad_id": self.evidence.activity_id, "foto": png_upload("duplicada.png")},
+            HTTP_AUTHORIZATION=f"Bearer {self.token}",
+        )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["code"], "evidencia_duplicada")
+        self.assertEqual(Evidence.objects.filter(activity=self.evidence.activity).count(), 1)
 
 
 @override_settings(STORAGES=TEST_STORAGES)

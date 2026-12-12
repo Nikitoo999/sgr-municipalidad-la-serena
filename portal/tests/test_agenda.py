@@ -94,13 +94,19 @@ class AgendaTests(TestCase):
         evidencia = Evidence.objects.get(activity=self.act)
         self.assertTrue(evidencia.file.name.startswith(f"evidencias/{self.t1.code}/"))
         self.act.refresh_from_db()
-        self.assertEqual(self.act.status, Activity.Status.DONE)
+        self.t1.refresh_from_db()
+        entry = TubeEntry.objects.get(source_task=self.t1)
+        self.assertEqual(self.act.status, Activity.Status.IN_PROGRESS)
+        self.assertEqual(self.t1.status, "En Progreso")
+        self.assertEqual(entry.status, TubeEntry.Status.IN_PROGRESS)
         self.client.logout()
         self.login("coord")
         response = self.client.post(reverse("evidence_validate", args=[evidencia.pk]) + "?modal=1",
                                     {"code": self.act.code})
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "portal/modal_done.html")
+        self.act.refresh_from_db()
+        self.assertEqual(self.act.status, Activity.Status.DONE)
 
     def test_subir_evidencia_rechaza_extension_no_permitida(self):
         self.login("ana")
