@@ -16,6 +16,7 @@ from portal.api.policies import can_submit_task_evidence, entry_in_mobile_scope
 from portal.tubes_views import reviewable_tubes, locked_tube, task_activities
 from portal.api.serializers import serialize_entry
 from operaciones.models import TubeEntry, Evidence
+from operaciones.tareas_tubos import EvidenceSubmissionConflict, guardar_evidencia_actividad
 from portal.validators import validate_image_file
 
 
@@ -271,11 +272,25 @@ class CompromisoEvidenceView(View):
         if errors:
             return _err("Corrige los errores indicados.", code="errores_validacion", errors=errors, status=400)
 
-        with transaction.atomic():
-            evidencia = Evidence.objects.create(
-                activity=actividad,
-                file=foto,
-                submitted_by=request.user.employee if hasattr(request.user, "employee") else None,
+        try:
+            evidencia, _ = guardar_evidencia_actividad(
+                actividad.pk,
+                foto,
+                getattr(request.user, "employee", None),
+                request.user,
+            )
+        except EvidenceSubmissionConflict as exc:
+            return _err(
+                " ".join(exc.messages),
+                code=exc.code,
+                status=409,
+            )
+        except ValidationError as exc:
+            return _err(
+                "Corrige los errores indicados.",
+                code="errores_validacion",
+                errors={"foto": " ".join(exc.messages)},
+                status=400,
             )
 
         return _ok(message="Evidencia subida correctamente.", data={

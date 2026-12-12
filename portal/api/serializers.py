@@ -116,6 +116,7 @@ def serialize_entry(entry, include_activities=False, include_history=False, incl
                 "code": a.code,
                 "name": a.name,
                 "status": a.status,
+                "status_label": a.get_status_display(),
                 "execution_date": _iso_date(a.execution_date),
                 "contact_name": a.contact_name,
                 "contact_phone": a.contact_phone,
@@ -128,6 +129,7 @@ def serialize_entry(entry, include_activities=False, include_history=False, incl
                         ),
                         "is_validated": evidence.is_validated,
                         "review_status": evidence.review_status,
+                        "review_status_label": evidence.get_review_status_display(),
                         "created_at": _iso_datetime(evidence.created_at),
                     }
                     for evidence in a.evidences.all()

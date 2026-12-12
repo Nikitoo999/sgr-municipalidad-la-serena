@@ -178,7 +178,12 @@ Sube una foto de evidencia para una actividad del compromiso.
 **Errores:** 400 `errores_validacion` con `errors.foto`, `errors.actividad_id`.
 Solo puede subir el funcionario asignado a la tarea o un usuario con permiso de
 edición de tareas y alcance válido. Las imágenes deben ser JPEG/PNG reales de
-hasta 2 MiB.
+hasta 2 MiB. En tareas, la carga usa la misma operación transaccional que la web:
+la actividad y el tubo pasan a «En proceso». No se admiten cargas duplicadas
+mientras exista una evidencia pendiente o aprobada (409); una evidencia
+rechazada sí puede corregirse y reenviarse. La evidencia solo se contabiliza
+cuando el coordinador la aprueba desde el portal. El cierre de la tarea sigue
+siendo una acción web y requiere que todas sus actividades estén aprobadas.
 
 ### GET /api/v1/compromisos/<entry_id>/foto/
 Entrega la foto de respaldo con Bearer válido y acceso vigente al compromiso.

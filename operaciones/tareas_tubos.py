@@ -1,9 +1,11 @@
 """Proyección de tareas de agenda al Tubo de Trabajo."""
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from .models import Task, TubeEntry, TubeStatusChange
+from .models import Activity, Evidence, ReviewStatus, Task, TubeEntry, TubeStatusChange
+from portal.validators import validate_image_file
 
 
 STATUS_MAP = {
@@ -12,6 +14,14 @@ STATUS_MAP = {
     # El cierre en tubos exige una foto y el código de verificación.
     "Completada": TubeEntry.Status.IN_PROGRESS,
 }
+
+
+class EvidenceSubmissionConflict(ValidationError):
+    """La actividad no está disponible para recibir otra evidencia."""
+
+    def __init__(self, message, *, code="evidencia_duplicada"):
+        super().__init__(message)
+        self.code = code
 
 
 def guardar_tarea_en_tubo(task, user=None):
@@ -57,3 +67,59 @@ def vincular_tubo(task, user=None, *, buscar_migracion_anterior=False):
         to_value=entry.get_status_display(), notes=f"Ingresada desde {task.code}.",
     )
     return entry, True
+
+
+@transaction.atomic
+def guardar_evidencia_actividad(activity_id, uploaded_file, employee, user=None):
+    """Registra evidencia y alinea actividad, tarea y tubo en una transacción."""
+    task_id = Activity.alive.filter(pk=activity_id).values_list("task_id", flat=True).first()
+    if task_id is None:
+        raise Activity.DoesNotExist
+
+    task = Task.alive.select_for_update().select_related("goal").get(pk=task_id)
+    activity = Activity.alive.select_for_update().get(pk=activity_id, task_id=task.pk)
+    entry = TubeEntry.alive.select_for_update().filter(source_task_id=task.pk).first()
+
+    if task.status == "Completada" or (
+        entry is not None
+        and entry.status in (TubeEntry.Status.DONE, TubeEntry.Status.NOT_APPLICABLE)
+    ):
+        raise EvidenceSubmissionConflict(
+            "La tarea ya está cerrada y no admite evidencias.",
+            code="tarea_cerrada",
+        )
+    if Evidence.alive.filter(
+        activity=activity,
+        review_status__in=(ReviewStatus.PENDING, ReviewStatus.APPROVED),
+    ).exists():
+        raise EvidenceSubmissionConflict("La actividad ya tiene evidencia pendiente o aprobada.")
+
+    validate_image_file(uploaded_file)
+    uploaded_file.seek(0)
+    evidence = Evidence(activity=activity, file=uploaded_file, submitted_by=employee)
+    evidence.full_clean()
+    evidence.save()
+
+    if entry is None:
+        entry, _ = vincular_tubo(task, user=user)
+    if entry.status != TubeEntry.Status.IN_PROGRESS:
+        previous = entry.get_status_display()
+        entry.status = TubeEntry.Status.IN_PROGRESS
+        entry.save(update_fields=["status", "updated_at"])
+        TubeStatusChange.objects.create(
+            entry=entry,
+            kind=TubeStatusChange.Kind.STATUS,
+            from_value=previous,
+            to_value=entry.get_status_display(),
+            notes=f"Evidencia recibida para {activity.code}.",
+            changed_by=user if getattr(user, "is_authenticated", False) else None,
+        )
+
+    if task.status != "En Progreso":
+        task.status = "En Progreso"
+        task.save(update_fields=["status", "updated_at"])
+    if activity.status != Activity.Status.IN_PROGRESS:
+        activity.status = Activity.Status.IN_PROGRESS
+        activity.save(update_fields=["status", "updated_at"])
+
+    return evidence, entry
