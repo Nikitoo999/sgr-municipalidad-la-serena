@@ -15,11 +15,17 @@ una cookie de sesión web, incluso si es válida, no sustituye el encabezado
 Bearer. Las vistas móviles exentas de CSRF dependen de esta autenticación
 explícita; la autenticación web continúa usando cookies y protección CSRF.
 
-La PWA no envía cookies (`credentials: "omit"`). El token vence según
-`SESSION_COOKIE_AGE` (14 días por defecto). El logout revoca la sesión y el
-cambio de contraseña rota la clave; la respuesta del cambio de contraseña
-incluye el nuevo token. Tokens inválidos, expirados o revocados reciben `401`;
-tokens y contraseñas no se registran en logs.
+La PWA no envía cookies (`credentials: "omit"`). El token es una clave de
+sesión Django y vence según `SESSION_COOKIE_AGE` (8 horas por defecto en
+producción y 14 días en desarrollo). El logout revoca la sesión y el cambio de
+contraseña rota la clave; la respuesta del cambio de contraseña incluye el
+nuevo token. Tokens inválidos, expirados o revocados reciben `401`; tokens y
+contraseñas no se registran en logs.
+
+La PWA conserva el token en `localStorage`, por lo que un XSS en el mismo origen
+podría leerlo. El cliente construye el contenido con `textContent` y nodos DOM,
+no con `innerHTML`; mantener autoescape, dependencias revisadas y contenido
+confiable, y servir la PWA exclusivamente por HTTPS en producción.
 
 El login web y el móvil comparten el bloqueo de cinco intentos fallidos por
 identidad e IP durante diez minutos. El quinto fallo y los intentos durante el

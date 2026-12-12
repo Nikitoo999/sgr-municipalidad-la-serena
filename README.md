@@ -429,46 +429,15 @@ sudo journalctl -u sgr -n 50 --no-pager   # busca la línea con el "Código de r
 
 ## Despliegue en producción (EC2)
 
-> ⚠️ **En producción, `DEBUG` debe ser `False` y `ALLOWED_HOSTS` debe incluir la IP pública real de la instancia** (o su dominio). Nunca despliegues con `DEBUG=True`.
+La configuración de producción exige `DEBUG=False`, clave Django, hosts, MariaDB y
+Redis explícitos; el modo `memory` se rechaza fuera de desarrollo. Nginx debe
+terminar HTTPS y pasar `/media/` a Django, nunca servir los medios desde un alias
+público. No cargues datos demo en producción.
 
-1. **Instalar dependencias** (en la instancia, con el venv activado):
-
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-2. **Configurar `.env` de producción** (copia `.env.example` a `.env` y ajusta):
-
-   ```bash
-   cp .env.example .env
-   ```
-
-   Define al menos: `DJANGO_SECRET_KEY` (genera una nueva), `DEBUG=False`, `ALLOWED_HOSTS=<IP_PUBLICA_REAL>` y las variables `DB_*` de MariaDB (`DB_ENGINE=django.db.backends.mysql`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT=3306`).
-
-3. **Recolectar estáticos, migrar y cargar datos demo**:
-
-   ```bash
-   python manage.py collectstatic --noinput
-   python manage.py migrate
-   python manage.py seed_demo        # solo si se quieren datos de demostración
-   ```
-
-4. **Levantar el servicio con systemd** (usa la plantilla `deploy/sgr.service`; reemplaza `<RUTA_PROYECTO>` y `<USUARIO>` con los valores reales de la instancia):
-
-   ```bash
-   sudo cp deploy/sgr.service /etc/systemd/system/sgr.service
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now sgr
-   sudo systemctl status sgr
-   ```
-
-   El servicio corre `daphne config.asgi:application` (servidor ASGI, necesario para los
-   WebSockets de tiempo real) para que el proceso siga vivo al cerrar la sesión SSH.
-
-   > ⚠️ **Tiempo real y escalado:** `CHANNEL_LAYERS` usa `channels_redis`: instala y deja
-   > corriendo `redis-server` (o AWS ElastiCache) y define `REDIS_URL` en el `.env`.
-   > `REDIS_URL=memory` usa `InMemoryChannelLayer`, válido solo para un **único proceso**
-   > de Daphne (desarrollo local sin Redis); no lo uses en producción con varios workers.
+Consulta el [procedimiento AWS, respaldo y rollback](docs/despliegue-aws-fase4a.md)
+y las plantillas [systemd](deploy/sgr.service) y
+[Nginx](deploy/nginx/sgr.conf.example). El despliegue no debe ejecutarse hasta
+aprobar las pruebas reales de MariaDB, Redis y HTTPS.
 
 ---
 
