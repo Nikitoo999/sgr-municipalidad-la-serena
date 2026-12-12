@@ -3,12 +3,14 @@
 import time
 from datetime import date, timedelta
 from io import BytesIO
+import shutil
+import tempfile
 
 from django.contrib.sessions.models import Session
 from django.core.cache import caches
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import Http404
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.contrib.auth.models import AnonymousUser
 from django.utils import timezone
 from PIL import Image
@@ -25,6 +27,7 @@ from portal.media_views import protected_evidence_media
 from sgr_core.models import InstitutionalGoal, Period
 
 login_lockout_cache = caches["login_lockout"]
+MEDIA_TMP = tempfile.mkdtemp(prefix="sgr_api_movil_media_")
 
 
 def png_upload(name="evidencia.png"):
@@ -229,8 +232,13 @@ class ApiMovilAuthenticationTests(TestCase):
             self.assertEqual(response.status_code, 200)
 
 
-@override_settings(STORAGES=TEST_STORAGES)
+@override_settings(STORAGES=TEST_STORAGES, MEDIA_ROOT=MEDIA_TMP)
 class ApiMovilEvidenceTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.addClassCleanup(shutil.rmtree, MEDIA_TMP, ignore_errors=True)
+
     def setUp(self):
         roles = ensure_roles()
         delegation = make_delegation("Norte", "NOR")
@@ -321,6 +329,29 @@ class ApiMovilEvidenceTests(TestCase):
         request.user = self.employee.user
         response = protected_evidence_media(request, self.evidence.file.name)
         self.assertEqual(response.status_code, 200)
+
+    @override_settings(DEBUG=False)
+    def test_media_directa_exige_sesion_y_alcance_delegacional(self):
+        url = self.evidence.file.url
+        anonymous_response = Client().get(url)
+        self.assertEqual(anonymous_response.status_code, 404)
+
+        authorized_response = self.client.get(url)
+        self.assertEqual(authorized_response.status_code, 200)
+        self.assertEqual(authorized_response["Cache-Control"], "private, no-store")
+
+        other_delegation = make_delegation("Sur", "SUR")
+        outsider = make_employee(
+            "api_evidencia_fuera",
+            "55.555.555-5",
+            other_delegation,
+            self.employee.role,
+            email="api_evidencia_fuera@example.test",
+        )
+        outsider_client = Client()
+        outsider_client.force_login(outsider.user)
+        outsider_response = outsider_client.get(url)
+        self.assertEqual(outsider_response.status_code, 404)
 
     def test_funcionario_no_puede_subir_evidencia_a_tarea_de_otro(self):
         otro = make_employee(

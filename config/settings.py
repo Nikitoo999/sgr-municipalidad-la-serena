@@ -1,23 +1,47 @@
 import os
 import sys
+import tempfile
 from pathlib import Path
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 load_dotenv(os.path.join(BASE_DIR, '.env'))
 
-SECRET_KEY = os.getenv('DJANGO_SECRET_KEY', 'django-insecure-municipalidad-laserena-sgr-2026-key')
+def _env_bool(name, default):
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {'1', 'true', 'yes', 'on'}
+
+
+DEBUG = _env_bool('DEBUG', True)
+SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
+if not SECRET_KEY or not SECRET_KEY.strip():
+    if not DEBUG:
+        raise ImproperlyConfigured('DJANGO_SECRET_KEY es obligatorio cuando DEBUG=False.')
+    SECRET_KEY = 'django-insecure-development-only-key'
+
+_default_allowed_hosts = 'localhost,127.0.0.1' if DEBUG else ''
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.getenv('ALLOWED_HOSTS', _default_allowed_hosts).split(',')
+    if host.strip()
+]
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip().rstrip('/')
+    for origin in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',')
+    if origin.strip()
+]
+if not DEBUG and not ALLOWED_HOSTS:
+    raise ImproperlyConfigured('ALLOWED_HOSTS debe configurarse cuando DEBUG=False.')
 
 # Los tests usan un hasher de contraseñas rápido: el PBKDF2 por defecto hace que
 # la suite (que crea decenas de usuarios demo) tarde minutos. En producción y
 # desarrollo se conserva el hasher seguro por defecto.
 if 'test' in sys.argv:
     PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
-
-DEBUG = os.getenv('DEBUG', 'True') == 'True'
-
-ALLOWED_HOSTS = [host.strip() for host in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')]
 
 INSTALLED_APPS = [
     'daphne',
@@ -71,15 +95,19 @@ WSGI_APPLICATION = 'config.wsgi.application'
 ASGI_APPLICATION = 'config.asgi.application'
 
 # CHANNEL_LAYERS — Redis para multi-proceso y escalabilidad horizontal.
-# Se lee REDIS_URL desde el .env; fallback a localhost:6379/0 si no se define.
+# En desarrollo se permite Redis local o memory; producción exige Redis explícito.
 # IMPORTANTE: Antes de este cambio usaba InMemoryChannelLayer (único proceso Daphne).
 # Al migrar a Redis se necesita reiniciar Daphne con múltiples workers y
 # configurar redis-server (o AWS ElastiCache) en el despliegue.
-import os
-
-_redis_url = os.getenv('REDIS_URL', 'redis://127.0.0.1:6379/0')
+_redis_url = os.getenv('REDIS_URL')
+if not _redis_url:
+    if not DEBUG:
+        raise ImproperlyConfigured('REDIS_URL debe configurarse cuando DEBUG=False.')
+    _redis_url = 'redis://127.0.0.1:6379/0'
 
 if _redis_url.strip().lower() == 'memory':
+    if not DEBUG:
+        raise ImproperlyConfigured('REDIS_URL=memory no está permitido cuando DEBUG=False.')
     # Desarrollo local sin Redis: un solo proceso, sin escalado horizontal.
     CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
     _login_lockout_cache = {
@@ -113,6 +141,9 @@ CACHES = {
 # Por defecto SQLite; para otro motor basta con definir DB_ENGINE y sus parámetros.
 DB_ENGINE = os.getenv('DB_ENGINE', 'django.db.backends.sqlite3')
 
+if not DEBUG and DB_ENGINE != 'django.db.backends.mysql':
+    raise ImproperlyConfigured('Producción requiere MariaDB/MySQL (DB_ENGINE=django.db.backends.mysql).')
+
 if DB_ENGINE == 'django.db.backends.sqlite3':
     _db_name = Path(os.getenv('DB_NAME') or 'db.sqlite3')
     DATABASES = {
@@ -122,6 +153,10 @@ if DB_ENGINE == 'django.db.backends.sqlite3':
         }
     }
 else:
+    if not DEBUG and not all(os.getenv(name) for name in ('DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_HOST')):
+        raise ImproperlyConfigured(
+            'DB_NAME, DB_USER, DB_PASSWORD y DB_HOST son obligatorios en producción.'
+        )
     DATABASES = {
         'default': {
             'ENGINE': DB_ENGINE,
@@ -147,13 +182,19 @@ TIME_ZONE = 'America/Santiago'
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = 'static/'
-STATIC_ROOT = BASE_DIR / 'staticfiles'
+STATIC_URL = '/static/'
+if 'test' in sys.argv:
+    STATIC_ROOT = Path(tempfile.gettempdir()) / 'sgr-staticfiles-test'
+    STATIC_ROOT.mkdir(parents=True, exist_ok=True)
+else:
+    STATIC_ROOT = Path(os.getenv('STATIC_ROOT') or BASE_DIR / 'staticfiles')
 STATICFILES_DIRS = []
 
 # Archivos subidos por los usuarios (imagenes y documentos de las atenciones).
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = Path(os.getenv('MEDIA_ROOT') or BASE_DIR / 'media')
+FILE_UPLOAD_PERMISSIONS = 0o600
+FILE_UPLOAD_DIRECTORY_PERMISSIONS = 0o700
 
 STORAGES = {
     'default': {
@@ -190,10 +231,22 @@ PASSWORD_RESET_MAX_ATTEMPTS = int(os.getenv('PASSWORD_RESET_MAX_ATTEMPTS', '5'))
 # X-Frame-Options lo envía XFrameOptionsMiddleware (DENY por defecto).
 # X-Content-Type-Options: nosniff.
 SECURE_CONTENT_TYPE_NOSNIFF = True
-# La cookie de sesión no debe ser legible por JavaScript.
+SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
 SESSION_COOKIE_HTTPONLY = True
-# El servidor de pruebas/despliegue actual sirve por HTTP: no se activan
-# SESSION_COOKIE_SECURE ni SECURE_SSL_REDIRECT. Actívalos solo al pasar a HTTPS.
+SESSION_COOKIE_SAMESITE = 'Lax'
+SESSION_COOKIE_AGE = int(os.getenv('SESSION_COOKIE_AGE', '28800' if not DEBUG else '1209600'))
+SESSION_COOKIE_SECURE = _env_bool('SESSION_COOKIE_SECURE', not DEBUG)
+CSRF_COOKIE_SECURE = _env_bool('CSRF_COOKIE_SECURE', not DEBUG)
+SECURE_SSL_REDIRECT = _env_bool('SECURE_SSL_REDIRECT', not DEBUG)
+SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '31536000' if not DEBUG else '0'))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _env_bool('SECURE_HSTS_INCLUDE_SUBDOMAINS', False)
+SECURE_HSTS_PRELOAD = _env_bool('SECURE_HSTS_PRELOAD', False)
+SECURE_PROXY_SSL_HEADER = (
+    ('HTTP_X_FORWARDED_PROTO', 'https')
+    if _env_bool('TRUST_X_FORWARDED_PROTO', not DEBUG)
+    else None
+)
+USE_X_FORWARDED_HOST = False
 
 # --- Rutas de autenticación -----------------------------------------------
 LOGIN_URL = 'login'

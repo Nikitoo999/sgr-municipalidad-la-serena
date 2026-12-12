@@ -1,4 +1,4 @@
-"""Entrega de evidencias con autorización en el servidor local de desarrollo."""
+"""Entrega de archivos de evidencia con autorización por usuario y delegación."""
 
 from django.conf import settings
 from django.http import Http404

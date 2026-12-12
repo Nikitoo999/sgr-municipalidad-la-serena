@@ -18,13 +18,15 @@ urlpatterns = [
     path('', include('portal.urls')),
 ]
 
-# Solo en desarrollo: Django sirve los archivos subidos (MEDIA).
+# Evidencias y fotos de tubos siempre pasan por autorización en Django.
+urlpatterns += [
+    re_path(
+        r"^media/(?P<path>(?:evidencias|tubos)/.+)$",
+        protected_evidence_media,
+        name="protected_evidence_media",
+    ),
+]
+
+# Solo en desarrollo: Django sirve los demás archivos subidos (MEDIA).
 if settings.DEBUG:
-    urlpatterns += [
-        re_path(
-            r"^media/(?P<path>(?:evidencias|tubos)/.+)$",
-            protected_evidence_media,
-            name="protected_evidence_media",
-        ),
-    ]
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
