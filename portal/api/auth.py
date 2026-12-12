@@ -7,11 +7,14 @@ Endpoints:
 - POST /api/v1/auth/cambiar-clave/ -> {ok}
 """
 
-import logging
 import json
 
-from django.contrib.auth import authenticate, logout as auth_logout, update_session_auth_hash, login as auth_login
-from django.contrib.auth.hashers import check_password
+from django.contrib.auth import (
+    authenticate,
+    login as auth_login,
+    logout as auth_logout,
+    update_session_auth_hash,
+)
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import JsonResponse
@@ -20,8 +23,11 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import View
 
 from portal.access import get_role
-
-logger = logging.getLogger(__name__)
+from portal.login_lockout import (
+    clear_login_failures,
+    is_login_locked_out,
+    record_failed_login,
+)
 
 
 def _json(data, status=200):
@@ -51,20 +57,37 @@ class ApiLoginView(View):
             body = json.loads(request.body or "{}")
         except (json.JSONDecodeError, ValueError):
             return _err("Cuerpo JSON inválido.", code="json_invalido", status=400)
+        if not isinstance(body, dict):
+            return _err("Cuerpo JSON inválido.", code="json_invalido", status=400)
 
-        username = (body.get("username") or "").strip()
-        password = body.get("password") or ""
+        username_value = body.get("username")
+        password = body.get("password")
+        if not isinstance(username_value, str) or not isinstance(password, str):
+            return _err("Ingresa usuario o correo y contraseña.", code="campos_requeridos", status=400)
+        username = username_value.strip()
+        password = password or ""
 
         if not username or not password:
             return _err("Ingresa usuario o correo y contraseña.", code="campos_requeridos", status=400)
 
+        if is_login_locked_out(request, username):
+            return _err(
+                "Has superado el límite de intentos. Espera 10 minutos antes de volver a intentar.",
+                code="intentos_bloqueados",
+                status=429,
+            )
+
         user = authenticate(request, username=username, password=password)
-        if user is None:
-            return _err("El usuario o la contraseña no son correctos.", code="credenciales_invalidas", status=401)
+        if user is None or not user.is_active or get_role(user) is None:
+            locked = record_failed_login(request, username)
+            return _err(
+                "Has superado el límite de intentos. Espera 10 minutos antes de volver a intentar."
+                if locked else "El usuario o la contraseña no son correctos.",
+                code="intentos_bloqueados" if locked else "credenciales_invalidas",
+                status=429 if locked else 401,
+            )
 
-        if not user.is_active:
-            return _err("Tu cuenta está inactiva. Comunícate con el coordinador o delegado de tu delegación.", code="cuenta_inactiva", status=401)
-
+        clear_login_failures(request, username)
         auth_login(request, user)
 
         employee = getattr(user, "employee", None)
@@ -93,6 +116,8 @@ class ApiLoginView(View):
 @method_decorator(csrf_exempt, name="dispatch")
 class ApiLogoutView(View):
     def post(self, request):
+        if not request.user.is_authenticated:
+            return _err("No autenticado.", code="no_autenticado", status=401)
         auth_logout(request)
         return _ok(message="Sesión cerrada.")
 
@@ -130,10 +155,15 @@ class ApiChangePasswordView(View):
             body = json.loads(request.body or "{}")
         except (json.JSONDecodeError, ValueError):
             return _err("Cuerpo JSON inválido.", code="json_invalido", status=400)
+        if not isinstance(body, dict):
+            return _err("Cuerpo JSON inválido.", code="json_invalido", status=400)
 
-        current_password = body.get("clave_actual") or ""
-        new_password = body.get("nueva_clave") or ""
-        confirm_password = body.get("confirmar_clave") or ""
+        current_password = body.get("clave_actual")
+        new_password = body.get("nueva_clave")
+        confirm_password = body.get("confirmar_clave")
+        current_password = current_password if isinstance(current_password, str) else ""
+        new_password = new_password if isinstance(new_password, str) else ""
+        confirm_password = confirm_password if isinstance(confirm_password, str) else ""
 
         errors = {}
         user = request.user
@@ -177,4 +207,8 @@ class ApiChangePasswordView(View):
             employee.must_change_password = False
             employee.save(update_fields=["must_change_password"])
 
-        return _ok(message="Contraseña actualizada correctamente.")
+        request.session.save()
+        return _ok(
+            data={"token": request.session.session_key},
+            message="Contraseña actualizada correctamente.",
+        )

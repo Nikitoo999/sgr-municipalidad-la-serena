@@ -82,6 +82,10 @@ _redis_url = os.getenv('REDIS_URL', 'redis://127.0.0.1:6379/0')
 if _redis_url.strip().lower() == 'memory':
     # Desarrollo local sin Redis: un solo proceso, sin escalado horizontal.
     CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
+    _login_lockout_cache = {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'sgr-login-lockout',
+    }
 else:
     CHANNEL_LAYERS = {
         'default': {
@@ -92,6 +96,18 @@ else:
             },
         },
     }
+    _login_lockout_cache = {
+        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+        'LOCATION': _redis_url,
+    }
+
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'sgr-default',
+    },
+    'login_lockout': _login_lockout_cache,
+}
 
 # Base de datos configurable vía variables de entorno (.env).
 # Por defecto SQLite; para otro motor basta con definir DB_ENGINE y sus parámetros.

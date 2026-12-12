@@ -1,10 +1,9 @@
 """Vistas de la API móvil (JSON) para compromisos, evidencias y cierre."""
 
 import json
-import logging
 
-from django.core.files.base import ContentFile
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import JsonResponse
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
@@ -12,14 +11,12 @@ from django.views.generic import View
 from django.utils import timezone
 
 from portal.access import get_access
-from portal.tubes_views import tubos_del_alcance, reviewable_tubes, locked_tube, task_activities
+from portal.api.files import evidence_storage_name, protected_file_response
+from portal.api.policies import can_submit_task_evidence, entry_in_mobile_scope
+from portal.tubes_views import reviewable_tubes, locked_tube, task_activities
 from portal.api.serializers import serialize_entry
-from operaciones.models import TubeEntry, Evidence, Activity, RecordComment
+from operaciones.models import TubeEntry, Evidence
 from portal.validators import validate_image_file
-
-logger = logging.getLogger(__name__)
-
-MAX_IMAGE_BYTES = 2 * 1024 * 1024  # 2 MB
 
 
 def _json(data, status=200):
@@ -50,9 +47,10 @@ def _require_auth(request):
 
 def _parse_body(request):
     try:
-        return json.loads(request.body or "{}")
+        body = json.loads(request.body or "{}")
     except (json.JSONDecodeError, ValueError):
         return None
+    return body if isinstance(body, dict) else None
 
 
 @method_decorator(csrf_exempt, name="dispatch")
@@ -64,7 +62,10 @@ class CompromisoListView(View):
         if err:
             return err
 
-        qs = tubos_del_alcance(request).select_related(
+        if not get_access(request).can("achievements", "view"):
+            return _err("No tienes permiso para consultar compromisos.", code="sin_permiso", status=403)
+
+        qs = reviewable_tubes(request).select_related(
             "delegation", "responsible__user", "organization",
         ).order_by("-request_date", "-pk")
 
@@ -138,12 +139,13 @@ class CompromisoDetailView(View):
 class CompromisoCloseView(View):
     """POST /api/v1/compromisos/<entry_id>/cerrar/"""
 
+    @transaction.atomic
     def post(self, request, entry_id):
         err = _require_auth(request)
         if err:
             return err
 
-        entrada = _get_reviewable_entry(request, entry_id)
+        entrada = _get_reviewable_entry(request, entry_id, lock=True)
         if isinstance(entrada, JsonResponse):
             return entrada
 
@@ -187,7 +189,6 @@ class CompromisoCloseView(View):
         if errors:
             return _err("Corrige los errores indicados.", code="errores_validacion", errors=errors, status=400)
 
-        from django.db import transaction
         with transaction.atomic():
             entrada.proof_image = foto
             entrada.status = TubeEntry.Status.DONE
@@ -214,17 +215,20 @@ class CompromisoCloseView(View):
 class CompromisoEvidenceView(View):
     """POST /api/v1/compromisos/<entry_id>/evidencia/"""
 
+    @transaction.atomic
     def post(self, request, entry_id):
         err = _require_auth(request)
         if err:
             return err
 
-        entrada = _get_reviewable_entry(request, entry_id)
+        entrada = _get_reviewable_entry(request, entry_id, lock=True)
         if isinstance(entrada, JsonResponse):
             return entrada
 
         if not entrada.source_task_id:
             return _err("Este compromiso no tiene actividades asociadas.", code="sin_actividades", status=400)
+        if not can_submit_task_evidence(request, entrada):
+            return _err("No tienes autorización para subir evidencia a esta tarea.", code="sin_permiso", status=403)
 
         actividades = list(task_activities(entrada.source_task_id))
         if not actividades:
@@ -267,7 +271,6 @@ class CompromisoEvidenceView(View):
         if errors:
             return _err("Corrige los errores indicados.", code="errores_validacion", errors=errors, status=400)
 
-        from django.db import transaction
         with transaction.atomic():
             evidencia = Evidence.objects.create(
                 activity=actividad,
@@ -282,13 +285,67 @@ class CompromisoEvidenceView(View):
         })
 
 
-def _get_reviewable_entry(request, entry_id):
+class TubeProofImageView(View):
+    """Descarga autenticada de la foto de respaldo de un compromiso."""
+
+    def get(self, request, entry_id):
+        err = _require_auth(request)
+        if err:
+            return err
+
+        entrada = _get_reviewable_entry(request, entry_id)
+        if isinstance(entrada, JsonResponse):
+            return entrada
+        if not entrada.proof_image:
+            return _err("Archivo no encontrado.", code="no_encontrado", status=404)
+
+        response = protected_file_response(entrada.proof_image.name)
+        if response is None:
+            return _err("Archivo no encontrado.", code="no_encontrado", status=404)
+        return response
+
+
+class EvidenceFileView(View):
+    """Descarga autenticada de una evidencia asociada al compromiso."""
+
+    def get(self, request, entry_id, evidence_id):
+        err = _require_auth(request)
+        if err:
+            return err
+
+        entrada = _get_reviewable_entry(request, entry_id)
+        if isinstance(entrada, JsonResponse):
+            return entrada
+        if not entrada.source_task_id:
+            return _err("Archivo no encontrado.", code="no_encontrado", status=404)
+
+        evidencia = Evidence.alive.filter(
+            pk=evidence_id,
+            activity__task_id=entrada.source_task_id,
+            activity__deleted_at__isnull=True,
+        ).first()
+        if evidencia is None:
+            return _err("Archivo no encontrado.", code="no_encontrado", status=404)
+
+        name = evidence_storage_name(evidencia)
+        response = protected_file_response(name)
+        if response is None:
+            return _err("Archivo no encontrado.", code="no_encontrado", status=404)
+        return response
+
+
+def _get_reviewable_entry(request, entry_id, lock=False):
     """Devuelve la TubeEntry si el usuario puede verla, o JsonResponse de error."""
-    from django.shortcuts import get_object_or_404
+    from django.http import Http404
+
+    if not get_access(request).can("achievements", "view"):
+        return _err("No tienes permiso para consultar compromisos.", code="sin_permiso", status=403)
+
     try:
-        entrada = locked_tube(reviewable_tubes(request), entry_id)
-        return entrada
-    except TubeEntry.DoesNotExist:
+        queryset = reviewable_tubes(request).select_related("source_task__goal")
+        entrada = locked_tube(queryset, entry_id) if lock else queryset.get(pk=entry_id)
+    except (TubeEntry.DoesNotExist, Http404):
         return _err("Compromiso no encontrado o no tienes acceso.", code="no_encontrado", status=404)
-    except PermissionDenied:
-        return _err("No tienes acceso a este compromiso.", code="sin_acceso", status=403)
+    if not entry_in_mobile_scope(request, entrada):
+        return _err("Compromiso no encontrado o no tienes acceso.", code="no_encontrado", status=404)
+    return entrada

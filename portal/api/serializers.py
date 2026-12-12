@@ -7,6 +7,7 @@ from datetime import date, datetime
 from django.utils import timezone
 
 from operaciones.models import TubeEntry, TubeStatusChange, RecordComment, Activity, Evidence
+from portal.api.files import evidence_storage_name
 
 
 def _iso_date(value):
@@ -83,7 +84,10 @@ def serialize_entry(entry, include_activities=False, include_history=False, incl
         "delegation_name": entry.delegation.name if entry.delegation else "",
         "channel": entry.channel,
         "verification_code": entry.verification_code,
-        "proof_image_url": entry.proof_image.url if entry.proof_image else None,
+        "proof_image_url": (
+            f"/api/v1/compromisos/{entry.pk}/foto/"
+            if entry.proof_image else None
+        ),
         "es_tarea": bool(entry.source_task_id),
         "puede_cerrar": puede_cerrar,
         "motivo_no_cerrable": motivo_no_cerrable,
@@ -119,9 +123,8 @@ def serialize_entry(entry, include_activities=False, include_history=False, incl
                     {
                         "id": evidence.pk,
                         "file_url": (
-                            evidence.file.url
-                            if evidence.file
-                            else evidence.image_url or None
+                            f"/api/v1/compromisos/{entry.pk}/evidencias/{evidence.pk}/"
+                            if evidence_storage_name(evidence) else None
                         ),
                         "is_validated": evidence.is_validated,
                         "review_status": evidence.review_status,

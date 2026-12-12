@@ -19,6 +19,7 @@ const estado = {
   cerrarEntryId: null,
   cerrarArchivo: null,
   cerrarPreviewUrl: null,
+  evidenceObjectUrls: [],
 };
 
 function apiHeaders(includeJson = true) {
@@ -35,6 +36,7 @@ function apiHeaders(includeJson = true) {
 async function fetchApi(path, options = {}, includeJson = true) {
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
+    credentials: "omit",
     headers: {
       ...apiHeaders(includeJson),
       ...options.headers,
@@ -173,6 +175,7 @@ function pintarErrores(errors, prefijo) {
 }
 
 function limpiarSesion() {
+  liberarImagenesEvidencia();
   estado.token = null;
   estado.user = null;
   estado.compromisos = [];
@@ -191,6 +194,7 @@ async function cerrarSesion() {
     try {
       await fetch(`${API_BASE}/auth/logout/`, {
         method: "POST",
+        credentials: "omit",
         headers: { Authorization: `Bearer ${token}` },
       });
     } catch {
@@ -298,6 +302,10 @@ async function handleCambiarClave(event) {
     }
 
     if (response.ok && data.ok) {
+      if (data.token) {
+        estado.token = data.token;
+        localStorage.setItem(TOKEN_KEY, estado.token);
+      }
       document.getElementById("form-cambiar-clave").reset();
       mostrarToast(data.message || "Contraseña actualizada.");
       ir("pantalla-lista");
@@ -511,14 +519,51 @@ function crearImagenEvidencia(url, descripcion) {
   }
   const imagen = document.createElement("img");
   imagen.className = "detalle-imagen";
-  imagen.src = url;
   imagen.alt = descripcion;
   imagen.loading = "lazy";
   imagen.referrerPolicy = "no-referrer";
+  cargarImagenEvidencia(imagen, url);
   return imagen;
 }
 
+async function cargarImagenEvidencia(imagen, url) {
+  if (!estado.token) {
+    imagen.alt = `${imagen.alt} (sesión no disponible)`;
+    return;
+  }
+  try {
+    const response = await fetch(url, {
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${estado.token}` },
+    });
+    if (response.status === 401) {
+      limpiarSesion();
+      ir("pantalla-login");
+      return;
+    }
+    if (!response.ok) {
+      imagen.alt = `${imagen.alt} (no disponible)`;
+      return;
+    }
+    const objectUrl = URL.createObjectURL(await response.blob());
+    if (!imagen.isConnected) {
+      URL.revokeObjectURL(objectUrl);
+      return;
+    }
+    estado.evidenceObjectUrls.push(objectUrl);
+    imagen.src = objectUrl;
+  } catch {
+    imagen.alt = `${imagen.alt} (no se pudo cargar)`;
+  }
+}
+
+function liberarImagenesEvidencia() {
+  estado.evidenceObjectUrls.forEach((url) => URL.revokeObjectURL(url));
+  estado.evidenceObjectUrls = [];
+}
+
 function renderDetalle(detalle) {
+  liberarImagenesEvidencia();
   estado.detalle = detalle;
   document.getElementById("detalle-titulo").textContent =
     `${detalle.code || "Sin código"} – ${detalle.title || "Sin título"}`;

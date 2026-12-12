@@ -24,7 +24,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count, Exists, OuterRef, Q
+from django.db.models import Count, Exists, F, OuterRef, Q
 from operaciones.models import Task, Activity, Evidence
 from django.db import transaction
 from django.http import Http404, JsonResponse
@@ -87,7 +87,10 @@ def tubos_del_alcance(request):
     if active != access.ALL_DELEGATIONS:
         qs = qs.filter(delegation_id=active.pk)
     if role.scope == "own_records":
-        qs = qs.filter(responsible__user_id=request.user.pk)
+        qs = qs.filter(
+            Q(responsible__user_id=request.user.pk)
+            | Q(source_task__assigned_to__user_id=request.user.pk)
+        )
     return qs
 
 
@@ -396,10 +399,10 @@ class TubeCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
 
 
 def reviewable_tubes(request):
-    visible = tubos_del_alcance(request)
-    if access.can_review_activities(request.user):
-        visible = visible | TubeEntry.alive.filter(source_task__isnull=False, source_task__deleted_at__isnull=True)
-    return visible
+    return tubos_del_alcance(request).filter(
+        Q(source_task__isnull=True)
+        | Q(source_task__goal__delegation_id=F("delegation_id"))
+    )
 
 
 def locked_tube(queryset, pk):

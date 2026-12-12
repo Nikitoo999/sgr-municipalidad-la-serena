@@ -17,4 +17,10 @@ urlpatterns = [
     path("compromisos/<int:entry_id>/", views.CompromisoDetailView.as_view(), name="api_compromiso_detail"),
     path("compromisos/<int:entry_id>/cerrar/", views.CompromisoCloseView.as_view(), name="api_compromiso_close"),
     path("compromisos/<int:entry_id>/evidencia/", views.CompromisoEvidenceView.as_view(), name="api_compromiso_evidence"),
+    path("compromisos/<int:entry_id>/foto/", views.TubeProofImageView.as_view(), name="api_compromiso_photo"),
+    path(
+        "compromisos/<int:entry_id>/evidencias/<int:evidence_id>/",
+        views.EvidenceFileView.as_view(),
+        name="api_evidence_file",
+    ),
 ]
