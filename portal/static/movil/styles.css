@@ -38,6 +38,10 @@ a{color:var(--muni);text-decoration:none}
 .app-title{font-weight:700;font-size:17px;letter-spacing:.02em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .app-title small{font-size:13px;font-weight:600;opacity:.85}
 .header-right{display:flex;align-items:center;gap:8px}
+.app-header > button{flex:0 0 auto}
+.app-header > .brand-logo-box{flex:0 0 auto;max-width:48px;display:flex;align-items:center}
+.app-header > .brand-logo-box .brand-logo{max-width:100%;object-fit:contain}
+.app-header > .app-title{flex:1 1 0;min-width:0}
 
 /* Tarjeta de login */
 .login-card{
@@ -166,6 +170,7 @@ a{color:var(--muni);text-decoration:none}
 .aviso-informativo{background:var(--info-bg);color:var(--info)}
 .aviso-advertencia{background:var(--warn-bg);color:var(--warn)}
 .detalle-acciones{display:grid;gap:10px}
+.detalle-acciones .btn{min-height:44px}
 .evidencia-item{padding:8px 0;border-top:1px solid var(--line)}
 .foto-preview{min-height:0}
 .foto-preview:empty{display:none}
@@ -226,4 +231,5 @@ a{color:var(--muni);text-decoration:none}
   .tarjeta-resumen:nth-child(3){grid-column:1/-1}
   .filtros-busqueda{grid-template-columns:1fr}
   .contenido-detalle,.contenido-evidencia,.contenido-cerrar,.contenido-perfil{padding:8px}
+  .app-header > .app-title{font-size:15px}
 }
