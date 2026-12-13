@@ -24,7 +24,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count, Exists, F, OuterRef, Q
+from django.db.models import Count, Exists, F, OuterRef, Q, Case, IntegerField, Value, When
 from operaciones.models import Task, Activity, Evidence
 from django.db import transaction
 from django.http import Http404, JsonResponse
@@ -225,13 +225,20 @@ class LetterTubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView
                 | Q(responsible__user__last_name__icontains=busca)
             )
         hoy = timezone.localdate()
-        qs = qs.select_related("delegation", "responsible__user", "organization").order_by(
-            "status",
-            "-priority",
-            "due_date",
-            "request_date",
-            "pk",
-        )
+        qs = qs.select_related(
+            "delegation",
+            "responsible__user",
+            "organization",
+            "intake_period",
+            "carried_to_period",
+        ).annotate(
+            _overdue=Case(
+                When(status__in=ABIERTOS, due_date__lt=hoy, then=Value(0)),
+                When(priority=True, then=Value(1)),
+                default=Value(2),
+                output_field=IntegerField(),
+            ),
+        ).order_by("_overdue", "due_date", "-priority", "request_date", "pk")
         entries = Paginator(qs, POR_PAGINA).get_page(self.request.GET.get("page"))
         for entry in entries:
             marcar_plazos(entry, hoy)
@@ -324,21 +331,31 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             qs = qs.filter(status=estado)
         else:
             estado = ""
+        hoy = timezone.localdate()
         live = Q(source_task__activities__deleted_at__isnull=True)
         approved = live & Q(source_task__activities__evidences__is_validated=True,
                             source_task__activities__evidences__deleted_at__isnull=True)
         qs = qs.select_related("delegation", "responsible__user", "organization").annotate(
             total_activities=Count("source_task__activities", filter=live, distinct=True),
             approved_activities=Count("source_task__activities", filter=approved, distinct=True),
-        ).order_by("-request_date", "-pk")
+            _overdue=Case(
+                When(status__in=ABIERTOS, due_date__lt=hoy, then=Value(0)),
+                When(priority=True, then=Value(1)),
+                default=Value(2),
+                output_field=IntegerField(),
+            ),
+        ).order_by("_overdue", "due_date", "-priority", "-request_date", "pk")
 
-        hoy = timezone.localdate()
         columnas, pagina = [], None
         if vista == "tablero":
             for valor, titulo, css in COLUMNAS_TABLERO:
                 if estado and estado != valor:
                     continue
-                orden = ("-completed_at", "-pk") if valor == TubeEntry.Status.DONE else ("-priority", "due_date", "request_date", "pk")
+                orden = (
+                    ("-completed_at", "-pk")
+                    if valor == TubeEntry.Status.DONE
+                    else ("_overdue", "due_date", "-priority", "request_date", "pk")
+                )
                 tarjetas = list(qs.filter(status=valor).order_by(*orden)[:POR_COLUMNA])
                 for tarjeta in tarjetas:
                     tarjeta.siguiente = SIGUIENTE_ESTADO.get(tarjeta.status)

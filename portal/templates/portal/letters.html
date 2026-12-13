@@ -34,7 +34,7 @@
   {% if entries %}
   <div class="tablewrap">
     <table>
-      <thead><tr><th>Código</th><th>Gestión</th><th>Tipo / N°</th><th>Solicitante</th><th>Responsable</th><th>Delegación</th><th>Estado</th><th>Plazo</th><th>Acciones</th></tr></thead>
+      <thead><tr><th>Código</th><th>Gestión</th><th>Tipo / N°</th><th>Solicitante</th><th>Responsable</th><th>Delegación</th><th>Período</th><th>Estado</th><th>Plazo</th><th>Acciones</th></tr></thead>
       <tbody>
       {% for entry in entries %}
       <tr>
@@ -44,6 +44,7 @@
         <td>{{ entry.requester|default:"—" }}</td>
         <td>{{ entry.responsible.full_name|default:"Sin asignar" }}</td>
         <td>{{ entry.delegation.name }}</td>
+        <td>{% if entry.carried_to_period %}Traspaso · {{ entry.carried_to_period.name }}{% elif entry.intake_period %}{{ entry.intake_period.name }}{% else %}Fecha {{ entry.request_date|date:"d-m-Y" }}{% endif %}</td>
         <td>
           <span class="badge {% if entry.status == 'done' %}b-ok{% elif entry.status == 'in_progress' %}b-warn{% elif entry.status == 'pending' %}b-info{% else %}b-off{% endif %}">
             {{ entry.get_status_display }}

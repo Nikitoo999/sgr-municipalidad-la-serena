@@ -2,7 +2,7 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import Case, IntegerField, Prefetch, Value, When
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.http import urlencode
@@ -111,7 +111,14 @@ class AgendaView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         return (
             qs.select_related("goal", "assigned_to__user", "tube_entry")
             .prefetch_related(actividades)
-            .order_by("due_date", "pk")
+            .annotate(
+                _overdue=Case(
+                    When(status__in=("Pendiente", "En Progreso"), due_date__lt=timezone.localdate(), then=Value(0)),
+                    default=Value(1),
+                    output_field=IntegerField(),
+                )
+            )
+            .order_by("_overdue", "due_date", "pk")
         )
 
     def get_context_data(self, **kwargs):

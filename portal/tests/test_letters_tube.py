@@ -74,6 +74,28 @@ class LettersTubeSecurityTests(TestCase):
         self.assertEqual(self.client.get(reverse("letters_tube")).status_code, 403)
         self.assertEqual(self.client.get(reverse("tube_detail", args=[self.letter.pk])).status_code, 404)
 
+    def test_cartas_vencidas_aparecen_antes(self):
+        overdue = TubeEntry.objects.create(
+            delegation=self.delegation,
+            channel=TubeEntry.Channel.LETTERS,
+            title="Carta atrasada",
+            requester="Vecino atrasado",
+            request_date="2026-11-01",
+            due_date="2026-11-05",
+        )
+        normal = TubeEntry.objects.create(
+            delegation=self.delegation,
+            channel=TubeEntry.Channel.LETTERS,
+            title="Carta vigente",
+            requester="Vecino vigente",
+            request_date="2026-12-01",
+            due_date="2027-01-15",
+        )
+        self.client.force_login(self.coordinator.user)
+        response = self.client.get(reverse("letters_tube"))
+        ids = [entry.pk for entry in response.context["entries"].object_list]
+        self.assertLess(ids.index(overdue.pk), ids.index(normal.pk))
+
     def test_api_de_compromisos_no_incluye_cartas(self):
         self.client.force_login(self.coordinator.user)
         login = self.client.post(

@@ -151,6 +151,8 @@
         {% if e.support_area %}<p class="ln apoyo"><strong>Apoyo:</strong> {{ e.support_area }}</p>{% endif %}
         {% if not e.has_contact %}<p class="warn">Sin teléfono del solicitante: no suma puntaje</p>{% endif %}
         {% if e.organization %}<p class="ln"><strong>Organización:</strong> {{ e.organization.name }}</p>{% endif %}
+        {% if e.carried_to_period %}<p class="ln"><strong>Traspaso:</strong> {{ e.carried_to_period.name }}</p>
+        {% elif e.intake_period %}<p class="ln"><strong>Período:</strong> {{ e.intake_period.name }}</p>{% endif %}
         {% if e.vencida %}<p class="warn">Compromiso vencido ({{ e.due_date|date:"d/m/Y" }})</p>
         {% elif e.proxima %}<p class="warn" style="color:var(--warn)">Próxima a vencer ({{ e.due_date|date:"d/m/Y" }})</p>{% endif %}
         {% if e.fuera_de_plazo %}<p class="warn" style="color:var(--warn)">Realizada fuera de plazo</p>{% endif %}
@@ -220,6 +222,7 @@
         <td>
         Solicitud: {{ e.request_date|date:"d/m/Y" }}<br>
         Compromiso: {% if e.due_date %}{{ e.due_date|date:"d/m/Y" }}{% else %}—{% endif %}
+        {% if e.carried_to_period %}<br>Origen traspasado: {{ e.carried_to_period.name }}{% elif e.intake_period %}<br>Período: {{ e.intake_period.name }}{% endif %}
         </td>
         <td>
         <span class="badge {% if e.status == 'done' %}b-ok{% elif e.status == 'pending' %}b-warn{% elif e.status == 'in_progress' or e.status == 'received' %}b-info{% endif %}">{{ e.get_status_display }}</span>

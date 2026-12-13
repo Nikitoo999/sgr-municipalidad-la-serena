@@ -241,7 +241,7 @@
     {% endif %}
   </div>
 
-  <p class="meta">Responsable: {{ responsible_name }}{% if is_create %} (usuario de sesión){% endif %} | Fecha y hora: {{ attention_date_text }}{% if score_display %} | Puntaje operativo: {{ score_display }}{% endif %}</p>
+  <p class="meta">Responsable: {{ responsible_name }}{% if is_create %} (usuario de sesión){% endif %} | Fecha y hora: {{ attention_date_text }}{% if attention_period_origin %} | Período: {{ attention_period_origin.name }}{% endif %}{% if score_display %} | Puntaje operativo: {{ score_display }}{% endif %}</p>
   <div class="formfoot">
     <a class="btn ghost" href="{{ cancel_url }}" id="cancelBtn">{% if is_view %}Volver{% else %}Cancelar{% endif %}</a>
     {% if not is_view %}
