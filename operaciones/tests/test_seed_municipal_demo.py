@@ -45,4 +45,4 @@ class MunicipalDemoSeedTests(TestCase):
             ).count(),
             40,
         )
-        self.assertGreaterEqual(Period.objects.filter(name__contains="DEMO").count(), 3)
+        self.assertGreaterEqual(Period.objects.filter(deleted_at__isnull=True).count(), 3)

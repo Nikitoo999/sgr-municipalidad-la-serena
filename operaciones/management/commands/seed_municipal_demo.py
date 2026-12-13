@@ -41,6 +41,12 @@ from sgr_core.roles import ensure_base_roles
 
 
 DEMO_PASSWORD = "Demo2026!"
+TRIMESTRE_MESES = (
+    "Ene-Mar",
+    "Abr-Jun",
+    "Jul-Sep",
+    "Oct-Dic",
+)
 FIRST_NAMES = (
     "Valeria", "Andres", "Camila", "Matias", "Fernanda", "Sebastian",
     "Constanza", "Diego", "Antonia", "Felipe", "Josefa", "Nicolas",
@@ -111,9 +117,9 @@ class Command(BaseCommand):
 
         periods = []
         specs = (
-            (f"Trimestre previo DEMO {previous_index}-{previous_year}", previous_start, previous_end, previous_index, "Cerrado"),
-            (f"Trimestre actual DEMO {quarter}-{today.year}", current_start, current_end, quarter, "En curso"),
-            (f"Trimestre siguiente DEMO {next_index}-{next_year}", next_start, next_end, next_index, "En curso"),
+            (f"Trimestre {TRIMESTRE_MESES[previous_index - 1]} {previous_year}", previous_start, previous_end, previous_index, "Cerrado"),
+            (f"Trimestre {TRIMESTRE_MESES[quarter - 1]} {today.year}", current_start, current_end, quarter, "En curso"),
+            (f"Trimestre {TRIMESTRE_MESES[next_index - 1]} {next_year}", next_start, next_end, next_index, "En curso"),
         )
         for name, start, end, q, status in specs:
             period, _ = Period.objects.get_or_create(
