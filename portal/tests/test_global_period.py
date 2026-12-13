@@ -134,6 +134,11 @@ class GlobalPeriodTests(TestCase):
                 self.assertEqual(response.context["ritmo"]["real_pct"], progress)
                 self.assertEqual(response.context["kpis"]["atenciones"], count)
                 self.assertEqual(response.context["kpis"]["tubos_activos"], count)
+                self.assertEqual(
+                    response.context["kpis"]["pendientes"],
+                    response.context["kpis"]["atenciones"] + response.context["kpis"]["tubos_activos"],
+                )
+                self.assertContains(response, "Atenciones y tubos abiertos")
 
     def test_current_empty_only_shows_overdue_open_records_from_previous_period(self):
         Task.objects.create(goal=self.goal, title="Plazo futuro", due_date=date(2026, 10, 31))

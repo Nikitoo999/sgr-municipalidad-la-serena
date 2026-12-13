@@ -73,11 +73,12 @@ class ReportsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
                     }
                 )
 
-        # Ranking: solo evaluados (con cargo y sin la posición CAR01), mayor % primero.
+        # La bandera del cargo es la fuente de verdad; no codificar exclusiones por nombre/código.
         ranking = sorted(
             (
                 fila for fila in reporte_funcionarios
-                if fila["employee"].position_id is not None and not fila["es_delegado"]
+                if fila["employee"].position_id is not None
+                and fila["employee"].position.is_evaluated
             ),
             key=lambda fila: fila["cumplimiento"]["porcentaje"],
             reverse=True,
