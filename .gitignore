@@ -15,6 +15,7 @@ staticfiles/
 *.log
 /media/
 data/
+.demo/
 CLAUDE.md
 # Scripts temporales y resultados de pruebas
 fix_*.py
