@@ -35,7 +35,9 @@ from sgr_core.models import (
     PositionItemGoal,
     ProjectItem,
     Role,
+    RolePermission,
 )
+from sgr_core.roles import ensure_base_roles
 
 
 DEMO_PASSWORD = "Demo2026!"
@@ -66,6 +68,7 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *args, **options):
         today = timezone.localdate()
+        ensure_base_roles(Role, RolePermission)
         quarter = (today.month - 1) // 3 + 1
         previous_index = 1 if quarter > 1 else 4
         previous_year = today.year if quarter > 1 else today.year - 1
@@ -85,13 +88,26 @@ class Command(BaseCommand):
         next_end = date(next_year, next_month + 2, 1)
         next_end = (next_end + timedelta(days=31)).replace(day=1) - timedelta(days=1)
 
-        delegations = list(
-            Delegation.objects.filter(deleted_at__isnull=True)
-            .filter(status="Activa")
-            .order_by("code")[:6]
+        delegation_specs = (
+            ("Avenida del Mar", "DEL02"),
+            ("Centro", "DEL01"),
+            ("La Antena-La Florida", "DEL03"),
+            ("Las Compañías", "DEL04"),
+            ("La Pampa", "DEL05"),
+            ("Rural", "DEL06"),
         )
-        if len(delegations) != 6:
-            raise RuntimeError("Se requieren las seis delegaciones municipales existentes.")
+        for name, code in delegation_specs:
+            Delegation.objects.get_or_create(
+                name=name,
+                defaults={"code": code, "status": "Activa"},
+            )
+        delegations = list(
+            Delegation.objects.filter(
+                deleted_at__isnull=True,
+                status="Activa",
+                name__in=[name for name, _code in delegation_specs],
+            ).order_by("code")[:6]
+        )
 
         periods = []
         specs = (
