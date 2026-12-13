@@ -172,6 +172,9 @@ def sgr_context(request):
     ]
 
     goal_modules = ("goals", "positions", "items", "achievements", "reports", "periods")
+    operational_modules = ("attentions", "tasks", "organizations")
+    follow_modules = ("goals", "positions", "items", "achievements", "reports", "periods")
+    grouped_modules = set(goal_modules) | set(operational_modules)
     return {
         # Página abierta dentro de la ventana emergente (portal.modal).
         "sgr_active_period": active_period(request) if request.user.is_authenticated else None,
@@ -192,8 +195,9 @@ def sgr_context(request):
         "sgr_can_view_tasks": info.can("tasks", "view"),
         "sgr_can_view_users": info.can("users", "view"),
         "sgr_can_view_organizations": info.can("organizations", "view"),
-        "sgr_menu": [item for item in menu if item["key"] not in goal_modules],
+        "sgr_menu": [item for item in menu if item["key"] not in grouped_modules],
         "sgr_goal_menu": [item for item in menu if item["key"] in goal_modules],
+        "sgr_operational_menu": [item for item in menu if item["key"] in operational_modules],
         "sgr_goal_modules": goal_modules,
         "sgr_can_assign_goals": info.can("goals", "edit") and info.role.scope != "own_records",
         "sgr_maintenance": [item for item in menu if item["maintenance"]],

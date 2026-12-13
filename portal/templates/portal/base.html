@@ -86,6 +86,14 @@
     <div class="side-who"><strong>{{ sgr_display_name }}</strong><br><span class="subtle">{{ sgr_role.name }}</span></div>
     <nav class="nav" aria-label="Módulos">
       <a href="{% url 'home' %}"{% if active_module == 'home' %} aria-current="page"{% endif %}>{% sgr_icon 'home' 18 %}<span>Inicio</span></a>
+      {% if sgr_operational_menu %}
+      <details class="nav-section">
+        <summary title="Gestión operativa">{% sgr_icon 'layers' 18 %}<span>Gestión operativa</span><span class="nav-caret" aria-hidden="true"></span></summary>
+        {% for item in sgr_operational_menu %}
+          {% include "portal/nav_module.html" %}
+        {% endfor %}
+      </details>
+      {% endif %}
       {% if sgr_goal_menu %}
       <details class="nav-section"{% if active_module in sgr_goal_modules %} open{% endif %}>
         <summary title="Metas y resultados">{% sgr_icon 'goal' 18 %}<span>Metas y resultados</span><span class="nav-caret" aria-hidden="true"></span></summary>
@@ -97,14 +105,26 @@
         {% endif %}
       </details>
       {% endif %}
-      {% for item in sgr_menu %}
-        {% include "portal/nav_module.html" %}
-      {% endfor %}
-      {% if sgr_can_view_tubes %}
-      <a href="{% url 'tubes' %}"{% if request.resolver_match.url_name == 'tubes' or request.resolver_match.url_name == 'tube_detail' %} aria-current="page"{% endif %}>{% sgr_icon 'layers' 16 %}<span>Tubos de trabajo</span></a>
+      {% if sgr_menu %}
+      <details class="nav-section">
+        <summary title="Administración">{% sgr_icon 'modules' 18 %}<span>Administración</span><span class="nav-caret" aria-hidden="true"></span></summary>
+        {% for item in sgr_menu %}
+          {% include "portal/nav_module.html" %}
+        {% endfor %}
+      </details>
       {% endif %}
-      {% if sgr_can_view_letters %}
-      <a href="{% url 'letters_tube' %}"{% if request.resolver_match.url_name == 'letters_tube' %} aria-current="page"{% endif %}>{% sgr_icon 'clip' 16 %}<span>Tubo de cartas</span></a>
+      {% if sgr_can_view_tubes or sgr_can_view_letters %}
+      <details class="nav-section">
+        <summary title="Comunicación y seguimiento">{% sgr_icon 'clip' 18 %}<span>Comunicación y seguimiento</span><span class="nav-caret" aria-hidden="true"></span></summary>
+        {% if sgr_can_view_tubes %}
+        <a href="{% url 'tubes' %}"{% if request.resolver_match.url_name == 'tubes' or request.resolver_match.url_name == 'tube_detail' %} aria-current="page"{% endif %}>{% sgr_icon 'layers' 16 %}<span>Tubo de trabajo</span></a>
+        {% endif %}
+        {% if sgr_can_view_letters %}
+        <a href="{% url 'letters_tube' %}"{% if request.resolver_match.url_name == 'letters_tube' %} aria-current="page"{% endif %}>{% sgr_icon 'clip' 16 %}<span>Tubo de cartas</span></a>
+        {% endif %}
+        <a href="{% url 'notices' %}"{% if active_module == 'notices' %} aria-current="page"{% endif %}>{% sgr_icon 'bell' 16 %}<span>Avisos y alertas</span></a>
+      </details>
+      {% else %}
       {% endif %}
       {% if sgr_can_view_tasks %}
       <a href="{% url 'pending_transfer' %}"{% if request.resolver_match.url_name == 'pending_transfer' %} aria-current="page"{% endif %}>{% sgr_icon 'calendar' 16 %}<span>Pendientes a traspasar</span></a>
