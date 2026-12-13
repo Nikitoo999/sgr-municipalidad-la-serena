@@ -131,6 +131,25 @@ class Command(BaseCommand):
         call_command("seed_metas_cargos", stdout=self.stdout)
 
         User = get_user_model()
+        superuser, super_created = User.objects.get_or_create(
+            username="superadmin_demo",
+            defaults={
+                "first_name": "Administradora",
+                "last_name": "Municipal Demo",
+                "email": "superadmin.demo@example.test",
+                "is_staff": True,
+                "is_superuser": True,
+                "is_active": True,
+            },
+        )
+        if super_created:
+            superuser.set_password(DEMO_PASSWORD)
+            superuser.save(update_fields=["password"])
+        elif not superuser.is_superuser or not superuser.is_active:
+            superuser.is_superuser = True
+            superuser.is_staff = True
+            superuser.is_active = True
+            superuser.save(update_fields=["is_superuser", "is_staff", "is_active"])
         roles = {role.code: role for role in Role.objects.filter(deleted_at__isnull=True)}
         positions = {position.code: position for position in Position.objects.filter(deleted_at__isnull=True)}
         for i in range(35):
