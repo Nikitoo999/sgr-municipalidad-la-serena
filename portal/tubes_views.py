@@ -81,7 +81,10 @@ def tubos_del_alcance(request):
     """Solicitudes visibles según rol y delegación activa."""
     role = access.get_role(request.user)
     active = access.get_active_delegation(request)
-    qs = TubeEntry.alive.filter(source_task__deleted_at__isnull=True)
+    qs = TubeEntry.alive.filter(
+        source_task__deleted_at__isnull=True,
+        channel=TubeEntry.Channel.DELEGATION,
+    )
     if role is None or active is None:
         return qs.none()
     if active != access.ALL_DELEGATIONS:
@@ -92,6 +95,33 @@ def tubos_del_alcance(request):
             | Q(source_task__assigned_to__user_id=request.user.pk)
         )
     return qs
+
+
+def can_access_letters_tube(request):
+    role = access.get_role(request.user)
+    return bool(role and (role.is_virtual or role.code == "ROL02"))
+
+
+def letters_tubos_del_alcance(request):
+    if not can_access_letters_tube(request):
+        return TubeEntry.alive.none()
+    role = access.get_role(request.user)
+    active = access.get_active_delegation(request)
+    qs = TubeEntry.alive.filter(channel=TubeEntry.Channel.LETTERS)
+    if role is None or active is None:
+        return qs.none()
+    if active != access.ALL_DELEGATIONS:
+        qs = qs.filter(delegation_id=active.pk)
+    return qs
+
+
+def tube_scope_for_request(request, entry_id):
+    entry = TubeEntry.alive.filter(pk=entry_id).only("channel").first()
+    if entry is None:
+        return TubeEntry.alive.none()
+    if entry.channel == TubeEntry.Channel.LETTERS:
+        return letters_tubos_del_alcance(request)
+    return tubos_del_alcance(request)
 
 
 def _pct(parte, total):
@@ -167,6 +197,94 @@ def registrar_cambio(entrada, kind, user, de="", a="", notas=""):
         entry=entrada, kind=kind, from_value=str(de or "")[:80], to_value=str(a or "")[:80],
         notes=(notas or "").strip(), changed_by=user if getattr(user, "is_authenticated", False) else None,
     )
+
+
+class LetterTubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
+    template_name = "portal/letters.html"
+    module = "achievements"
+    action = "view"
+
+    def dispatch(self, request, *args, **kwargs):
+        if not can_access_letters_tube(request):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        qs = letters_tubos_del_alcance(self.request)
+        estado = self.request.GET.get("estado", "")
+        if estado in dict(TubeEntry.Status.choices):
+            qs = qs.filter(status=estado)
+        busca = self.request.GET.get("q", "").strip()
+        if busca:
+            qs = qs.filter(
+                Q(title__icontains=busca)
+                | Q(requester__icontains=busca)
+                | Q(letter_number__icontains=busca)
+                | Q(responsible__user__first_name__icontains=busca)
+                | Q(responsible__user__last_name__icontains=busca)
+            )
+        hoy = timezone.localdate()
+        qs = qs.select_related("delegation", "responsible__user", "organization").order_by(
+            "status",
+            "-priority",
+            "due_date",
+            "request_date",
+            "pk",
+        )
+        entries = Paginator(qs, POR_PAGINA).get_page(self.request.GET.get("page"))
+        for entry in entries:
+            marcar_plazos(entry, hoy)
+        context.update({
+            "active_module": "achievements",
+            "module_label": "Tubo de cartas",
+            "entries": entries,
+            "estado": estado,
+            "estados": TubeEntry.Status.choices,
+            "q": busca,
+            "hoy": hoy,
+            "letter_delegations": access.allowed_delegations(self.request.user),
+            "letter_responsibles": Employee.objects.filter(
+                deleted_at__isnull=True,
+                user__is_active=True,
+                delegation_id__in=[d.pk for d in access.allowed_delegations(self.request.user)],
+            ).select_related("user", "delegation").order_by("delegation__name", "user__first_name"),
+        })
+        return context
+
+
+class LetterTubeCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
+    module = "achievements"
+    action = "create"
+
+    def dispatch(self, request, *args, **kwargs):
+        if not can_access_letters_tube(request):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def post(self, request):
+        data = request.POST.copy()
+        data["channel"] = TubeEntry.Channel.LETTERS
+        data["origin"] = TubeEntry.Origin.EXTERNAL
+        form = TubeEntryForm(data, request.FILES, delegations=access.allowed_delegations(request.user))
+        if form.is_valid():
+            from operaciones.calculos import periodo_vigente
+
+            entry = form.save(commit=False)
+            entry.channel = TubeEntry.Channel.LETTERS
+            entry.intake_period = periodo_vigente(timezone.localdate(), lock=True)
+            entry.save()
+            registrar_cambio(
+                entry,
+                TubeStatusChange.Kind.CREATED,
+                request.user,
+                a=entry.get_status_display(),
+                notas="Carta registrada.",
+            )
+            messages.success(request, f"Carta {entry.code} registrada.")
+        else:
+            messages.error(request, f"No se pudo registrar la carta: {_errores(form)}")
+        return redirect("letters_tube")
 
 
 class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
@@ -373,6 +491,9 @@ class TubeCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
     def post(self, request):
         form = TubeEntryForm(request.POST, delegations=access.allowed_delegations(request.user))
         if form.is_valid():
+            if form.cleaned_data["channel"] == TubeEntry.Channel.LETTERS:
+                messages.error(request, "Las cartas se gestionan exclusivamente en el Tubo de cartas.")
+                return _volver(request)
             from operaciones.calculos import periodo_vigente
 
             with transaction.atomic():
@@ -430,7 +551,7 @@ class TubeDetailView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         entrada = get_object_or_404(
-            reviewable_tubes(self.request).select_related(
+            tube_scope_for_request(self.request, self.kwargs["entry_id"]).select_related(
                 "delegation", "responsible__user", "organization", "carried_to_period",
             ),
             pk=self.kwargs["entry_id"],
@@ -471,7 +592,7 @@ class TubeStatusView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, 
 
     @transaction.atomic
     def post(self, request, entry_id):
-        entrada = locked_tube(tubos_del_alcance(request), entry_id)
+        entrada = locked_tube(tube_scope_for_request(request, entry_id), entry_id)
         nuevo = request.POST.get("status", "")
         notas = " ".join((request.POST.get("notes") or "").split())[:500]
         ok, texto = False, ""
@@ -519,7 +640,7 @@ class TubeRescheduleView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMix
 
     @transaction.atomic
     def post(self, request, entry_id):
-        entrada = locked_tube(tubos_del_alcance(request), entry_id)
+        entrada = locked_tube(tube_scope_for_request(request, entry_id), entry_id)
         notas = " ".join((request.POST.get("notes") or "").split())[:500]
         campo = forms.DateField(required=True)
         try:
@@ -555,7 +676,7 @@ class TubeReassignView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin
 
     @transaction.atomic
     def post(self, request, entry_id):
-        entrada = locked_tube(tubos_del_alcance(request), entry_id)
+        entrada = locked_tube(tube_scope_for_request(request, entry_id), entry_id)
         notas = " ".join((request.POST.get("notes") or "").split())[:500]
         pk = request.POST.get("responsible", "")
         nuevo = None
@@ -592,7 +713,7 @@ class TubeCommentView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin,
     action = "view"
 
     def post(self, request, entry_id):
-        entrada = get_object_or_404(tubos_del_alcance(request), pk=entry_id)
+        entrada = get_object_or_404(tube_scope_for_request(request, entry_id), pk=entry_id)
         texto = (request.POST.get("text") or "").strip()
         if len(texto) < 2:
             messages.error(request, "Escribe el comentario antes de enviarlo.")
@@ -612,7 +733,7 @@ class TubeCloseView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, V
 
     @transaction.atomic
     def post(self, request, entry_id):
-        entrada = locked_tube(reviewable_tubes(request), entry_id)
+        entrada = locked_tube(tube_scope_for_request(request, entry_id), entry_id)
         if entrada.source_task_id:
             if not access.can_review_activities(request.user):
                 raise PermissionDenied

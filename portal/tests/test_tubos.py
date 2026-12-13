@@ -93,8 +93,7 @@ class TubosTests(TestCase):
         )
         self.login()
         resp = self.client.get(reverse("tubes"), {"canal": "letters"})
-        self.assertContains(resp, "Carta de prueba")
-        self.assertNotContains(resp, "Poda en Las Compañías")
+        self.assertNotContains(resp, "Carta de prueba")
 
     # --- ingreso ---------------------------------------------------------
     def test_ingresar_solicitud_genera_codigo_de_verificacion(self):

@@ -198,6 +198,11 @@ def sgr_context(request):
         "sgr_can_assign_goals": info.can("goals", "edit") and info.role.scope != "own_records",
         "sgr_maintenance": [item for item in menu if item["maintenance"]],
         "sgr_can_view_tubes": info.can("achievements", "view"),
+        "sgr_can_view_letters": bool(
+            info.role
+            and info.can("achievements", "view")
+            and (info.role.is_virtual or info.role.code == "ROL02")
+        ),
         "sgr_display_name": display_name,
         "sgr_initials": initials,
         "sgr_profile": profile,

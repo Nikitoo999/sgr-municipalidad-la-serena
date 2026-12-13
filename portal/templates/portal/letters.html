@@ -1,0 +1,82 @@
+{% extends 'portal/base.html' %}
+{% load sgr_icons %}
+{% block title %}Tubo de cartas{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="Ruta">Gestión municipal / Comunicación / Tubo de cartas</nav>
+<div class="titlebar">
+  <h1>Tubo de cartas</h1>
+</div>
+
+<section class="card toolbar" aria-label="Filtros del tubo de cartas">
+  <form method="get" action="{% url 'letters_tube' %}">
+    <div class="grow">
+      <label for="lettersSearch">Buscar</label>
+      <input class="in" id="lettersSearch" name="q" type="search" value="{{ q }}" placeholder="Código, carta, reclamo, felicitación o responsable">
+    </div>
+    <div class="field">
+      <label for="lettersState">Estado</label>
+      <select class="in" id="lettersState" name="estado">
+        <option value="">Todos</option>
+        {% for value,label in estados %}
+        <option value="{{ value }}"{% if estado == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="btn soft" type="submit">Filtrar</button>
+  </form>
+</section>
+
+<section class="card">
+  <div class="fu-head">
+    <h2>Cartas, reclamos y felicitaciones</h2>
+    <span class="badge b-info">{{ entries.paginator.count }}</span>
+  </div>
+  {% if entries %}
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Código</th><th>Gestión</th><th>Tipo / N°</th><th>Solicitante</th><th>Responsable</th><th>Delegación</th><th>Estado</th><th>Plazo</th><th>Acciones</th></tr></thead>
+      <tbody>
+      {% for entry in entries %}
+      <tr>
+        <td><strong>{{ entry.code }}</strong></td>
+        <td>{{ entry.title }}</td>
+        <td>{{ entry.letter_number|default:"Carta" }}</td>
+        <td>{{ entry.requester|default:"—" }}</td>
+        <td>{{ entry.responsible.full_name|default:"Sin asignar" }}</td>
+        <td>{{ entry.delegation.name }}</td>
+        <td>
+          <span class="badge {% if entry.status == 'done' %}b-ok{% elif entry.status == 'in_progress' %}b-warn{% elif entry.status == 'pending' %}b-info{% else %}b-off{% endif %}">
+            {{ entry.get_status_display }}
+          </span>
+          {% if entry.priority %}<span class="badge b-prio">Prioritaria</span>{% endif %}
+          {% if entry.vencida %}<span class="badge b-bad">Atrasada</span>{% endif %}
+        </td>
+        <td>{{ entry.due_date|date:"d-m-Y"|default:"—" }}</td>
+        <td><a class="btn ghost btn-sm" href="{% url 'tube_detail' entry.pk %}">Ver</a></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="state">No hay gestiones en el tubo de cartas.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Registrar carta</h2>
+  <form method="post" action="{% url 'letters_tube_create' %}" class="grid">
+    {% csrf_token %}
+    <div><label class="fl" for="letterTitle">Asunto</label><input class="in" id="letterTitle" name="title" maxlength="255" required></div>
+    <div><label class="fl" for="letterType">Tipo / número</label><input class="in" id="letterType" name="letter_number" maxlength="20" placeholder="Carta, reclamo, felicitación o N°"></div>
+    <div><label class="fl" for="letterRequester">Solicitante</label><input class="in" id="letterRequester" name="requester" maxlength="150" required></div>
+    <div><label class="fl" for="letterDelegation">Delegación</label><select class="in" id="letterDelegation" name="delegation" required>{% for delegation in letter_delegations %}<option value="{{ delegation.pk }}">{{ delegation.code }} · {{ delegation.name }}</option>{% endfor %}</select></div>
+    <div><label class="fl" for="letterDate">Fecha de solicitud</label><input class="in" id="letterDate" name="request_date" type="date" required></div>
+    <div><label class="fl" for="letterDue">Fecha de compromiso</label><input class="in" id="letterDue" name="due_date" type="date"></div>
+    <div><label class="fl" for="letterResponsible">Responsable</label><select class="in" id="letterResponsible" name="responsible"><option value="">Sin asignar</option>{% for employee in letter_responsibles %}<option value="{{ employee.pk }}">{{ employee.full_name }} · {{ employee.delegation.name }}</option>{% endfor %}</select></div>
+    <div><label class="fl" for="letterSupport">Área de apoyo</label><input class="in" id="letterSupport" name="support_area" maxlength="100"></div>
+    <div class="full"><label class="fl" for="letterNotes">Observaciones</label><textarea class="in" id="letterNotes" name="notes" rows="3"></textarea></div>
+    <div class="full formfoot"><button class="btn primary" type="submit">Registrar carta</button></div>
+  </form>
+</section>
+{% endblock %}

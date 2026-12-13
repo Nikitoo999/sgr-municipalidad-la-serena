@@ -22,7 +22,7 @@ from .compliance_views import ComplianceView, DayOffCreateView, FeedbackCreateVi
 from .audit_views import AuditLogView
 from .notices_views import AlertReviewView, NoticesMarkReadView, NoticesView
 from .tubes_views import (
-    TubeCloseView, TubeCommentView, TubeCreateView, TubeDetailView, TubeListView,
+    LetterTubeCreateView, LetterTubeListView, TubeCloseView, TubeCommentView, TubeCreateView, TubeDetailView, TubeListView,
     TubeReassignView, TubeRescheduleView, TubeStatusView,
 )
 from .api import urls as api_urls
@@ -111,6 +111,8 @@ urlpatterns = [
     path('cumplimiento/<int:employee_id>/comentarios/nuevo/', FeedbackCreateView.as_view(), name='feedback_create'),
     path('cumplimiento/<int:employee_id>/dias-libres/nuevo/', DayOffCreateView.as_view(), name='day_off_create'),
     path('cumplimiento/tubos/', TubeListView.as_view(), name='tubes'),
+    path('cumplimiento/cartas/', LetterTubeListView.as_view(), name='letters_tube'),
+    path('cumplimiento/cartas/nueva/', LetterTubeCreateView.as_view(), name='letters_tube_create'),
     path('avisos/', NoticesView.as_view(), name='notices'),
     path('auditoria/', AuditLogView.as_view(), name='audit_log'),
     path('avisos/marcar-leidos/', NoticesMarkReadView.as_view(), name='notices_mark_read'),
