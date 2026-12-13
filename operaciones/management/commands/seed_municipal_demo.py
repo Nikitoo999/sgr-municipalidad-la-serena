@@ -389,6 +389,18 @@ class Command(BaseCommand):
                     evidence.review_status = ReviewStatus.PENDING
                     evidence.is_validated = False
                 evidence.save()
+                if evidence.review_status == ReviewStatus.APPROVED:
+                    activity.status = Activity.Status.DONE
+                    activity.approved_period = activity.task.goal.period
+                    activity.credited_employee = evidence.submitted_by
+                    activity.approved_on = today
+                    activity.save(update_fields=[
+                        "status",
+                        "approved_period",
+                        "credited_employee",
+                        "approved_on",
+                        "updated_at",
+                    ])
 
         letters = []
         for i in range(40):
