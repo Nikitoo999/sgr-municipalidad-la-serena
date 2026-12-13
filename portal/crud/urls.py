@@ -37,6 +37,7 @@ from .attentions import (
 )
 from .attention_extras import (
     AttentionCommentCreateView,
+    AttentionDeriveView,
     AttentionReviewView,
     AttentionRutCheckView,
     OrganizationLookupView,
@@ -135,6 +136,11 @@ urlpatterns += [
         "atenciones/<int:pk>/validar/",
         AttentionReviewView.as_view(module_key="attentions"),
         name="attention_review",
+    ),
+    path(
+        "atenciones/<int:pk>/derivar/",
+        AttentionDeriveView.as_view(module_key="attentions"),
+        name="attention_derive",
     ),
     path(
         "atenciones/<int:pk>/comentarios/nuevo/",

@@ -42,7 +42,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.workbook import Workbook
 
 from operaciones import rules
-from operaciones.models import Attention, Neighbor, WeeklyClosure
+from operaciones.models import Attention, Neighbor, TubeEntry, WeeklyClosure
 from sgr_core.models import AttentionSubtype, AttentionType
 
 from ..access import (
@@ -794,6 +794,18 @@ class AttentionDetailView(_AttentionFormContext, CrudDetailView):
         context = super().get_context_data(**kwargs)
         context.update(self.attention_form_context(context["form"]))
         context.update(follow_up_context(self.request, self.object))
+        derived = TubeEntry.alive.filter(source_attention=self.object).select_related("delegation").first()
+        context.update({
+            "derived_tube": derived,
+            "can_derive": (
+                get_access(self.request).can("attentions", "edit")
+                and get_access(self.request).can("achievements", "create")
+                and self.object.status not in (
+                    Attention.AttentionStatus.RESOLVED,
+                    Attention.AttentionStatus.UNRESOLVED,
+                )
+            ),
+        })
         from .attention_extras import review_context
 
         context.update(review_context(

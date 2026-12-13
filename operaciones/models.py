@@ -749,6 +749,10 @@ class TubeEntry(BaseModel):
         Task, on_delete=models.CASCADE, null=True, blank=True, editable=False,
         related_name="tube_entry", verbose_name="Tarea de origen",
     )
+    source_attention = models.OneToOneField(
+        Attention, on_delete=models.CASCADE, null=True, blank=True, editable=False,
+        related_name="tube_entry", verbose_name="Atención de origen",
+    )
     channel = models.CharField(
         max_length=12, choices=Channel.choices, default=Channel.DELEGATION, verbose_name="Canal",
     )

@@ -252,6 +252,24 @@
   </div>
 </form>
 
+{% if is_view %}
+<section class="card" aria-labelledby="deriveTitle">
+  <div class="fu-head"><h2 id="deriveTitle">Seguimiento en el tubo</h2></div>
+  {% if derived_tube %}
+  <p>Esta atención ya tiene una gestión vinculada: <strong>{{ derived_tube.code }}</strong> · {{ derived_tube.get_status_display }}.</p>
+  <a class="btn soft" href="{% url 'tube_detail' derived_tube.pk %}">Abrir en el tubo</a>
+  {% elif can_derive %}
+  <p class="help">Deriva la atención cuando requiera seguimiento territorial o asignación operativa.</p>
+  <form method="post" action="{% url 'attention_derive' object_pk %}">
+    {% csrf_token %}
+    <button class="btn primary" type="submit">Derivar al tubo de trabajo</button>
+  </form>
+  {% else %}
+  <p class="help">Esta atención no requiere derivación o tu perfil no puede crear gestiones de seguimiento.</p>
+  {% endif %}
+</section>
+{% endif %}
+
 {# Validación del punto (RN-009): solo una atención aprobada aporta a la matriz #}
 {% if not is_create and validation %}
 <section class="card review-card" aria-labelledby="valTitle">

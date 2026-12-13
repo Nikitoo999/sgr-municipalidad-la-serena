@@ -20,6 +20,7 @@ from django.views import View
 
 from operaciones import rules
 from operaciones.models import RecordComment
+from operaciones.tareas_tubos import derivar_atencion_en_tubo
 from portal.validators import validate_rut
 from sgr_core.models import CommunityOrganization, OrganizationMember
 
@@ -62,6 +63,43 @@ class AttentionReviewView(LoginRequiredMixin, ModulePermissionMixin, CrudBaseMix
                 request, f"Atención {attention.number}: {label.lower()}. El funcionario verá tu observación.",
             )
         return redirect("attentions_detail", pk=attention.pk)
+
+
+class AttentionDeriveView(LoginRequiredMixin, ModulePermissionMixin, CrudBaseMixin, View):
+    """Deriva una atención abierta al tubo una sola vez."""
+
+    action = "edit"
+
+    def get(self, request, *args, **kwargs):
+        raise Http404("Registro inexistente.")
+
+    def post(self, request, *args, **kwargs):
+        queryset = scoped_queryset(request, self.config)
+        attention = resolve_object_or_deny(request, self.config, queryset, self.kwargs["pk"])
+        try:
+            entry, created = derivar_atencion_en_tubo(attention, request.user)
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+            return redirect("attentions_detail", pk=attention.pk)
+
+        audit(
+            request,
+            "derive",
+            module="attentions",
+            object_repr=str(attention),
+            detail=f"Derivada al tubo {entry.code}" + (" (ya existía)" if not created else ""),
+        )
+        if created:
+            messages.success(
+                request,
+                f"La atención {attention.number} fue derivada al tubo como {entry.code}.",
+            )
+        else:
+            messages.info(
+                request,
+                f"La atención {attention.number} ya está vinculada al tubo {entry.code}.",
+            )
+        return redirect("tube_detail", entry_id=entry.pk)
 
 
 class AttentionRutCheckView(LoginRequiredMixin, ModulePermissionMixin, View):

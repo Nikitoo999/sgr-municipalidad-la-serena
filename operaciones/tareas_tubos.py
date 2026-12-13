@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from .models import Activity, Evidence, ReviewStatus, Task, TubeEntry, TubeStatusChange
+from .models import Activity, Attention, Evidence, ReviewStatus, Task, TubeEntry, TubeStatusChange
 from portal.validators import validate_image_file
 
 
@@ -65,6 +65,57 @@ def vincular_tubo(task, user=None, *, buscar_migracion_anterior=False):
     TubeStatusChange.objects.create(
         entry=entry, kind=TubeStatusChange.Kind.CREATED, changed_by=user,
         to_value=entry.get_status_display(), notes=f"Ingresada desde {task.code}.",
+    )
+    return entry, True
+
+
+@transaction.atomic
+def derivar_atencion_en_tubo(attention, user=None):
+    """Crea una única gestión de seguimiento en el tubo desde una atención."""
+    Attention.objects.select_for_update().get(pk=attention.pk)
+    existing = TubeEntry.objects.filter(source_attention=attention).first()
+    if existing is not None:
+        return existing, False
+
+    if attention.status in (Attention.AttentionStatus.RESOLVED, Attention.AttentionStatus.UNRESOLVED):
+        raise ValidationError("Una atención resuelta o sin resolver no requiere derivación.")
+
+    responsible = getattr(attention.responsible, "employee", None)
+    status = (
+        TubeEntry.Status.IN_PROGRESS
+        if attention.status == Attention.AttentionStatus.IN_PROGRESS
+        else TubeEntry.Status.PENDING
+    )
+    created_at = timezone.localtime(attention.created_at).date() if attention.created_at else timezone.localdate()
+    description = (attention.description or "").strip()
+    entry = TubeEntry(
+        source_attention=attention,
+        delegation=attention.delegation,
+        channel=TubeEntry.Channel.DELEGATION,
+        origin=TubeEntry.Origin.EXTERNAL,
+        title=f"Seguimiento ATN {attention.number}: {description[:180]}",
+        requester=attention.solicitante_name,
+        territory=(attention.organization.territory if attention.organization_id else ""),
+        responsible=responsible,
+        request_date=created_at,
+        support_area="",
+        notes=f"Derivada desde la atención {attention.number}.",
+        status=status,
+        contact_phone=attention.neighbor.phone if attention.neighbor_id else "",
+        organization=attention.organization,
+        intake_period=attention.intake_period,
+        carried_to_period=attention.carried_to_period,
+        priority=attention.priority,
+        priority_reason=attention.priority_reason,
+    )
+    entry.full_clean()
+    entry.save()
+    TubeStatusChange.objects.create(
+        entry=entry,
+        kind=TubeStatusChange.Kind.CREATED,
+        changed_by=user,
+        to_value=entry.get_status_display(),
+        notes=f"Derivada desde la atención {attention.number}.",
     )
     return entry, True
 
