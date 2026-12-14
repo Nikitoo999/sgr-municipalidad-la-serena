@@ -124,6 +124,38 @@ class TaskTubeCreationTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertFalse(Task.objects.filter(title="No autorizado").exists())
 
+    def test_modal_preserva_datos_si_hay_error_y_cierra_al_crear(self):
+        self.client.force_login(self.delegate.user)
+        agenda = self.client.get(reverse("tasks"))
+        self.assertContains(agenda, "+ Nuevo compromiso")
+        self.assertNotContains(agenda, 'id="id_title"')
+        url = reverse("task_create") + "?modal=1"
+        response = self.client.get(url)
+        self.assertEqual(response.headers["X-Frame-Options"], "SAMEORIGIN")
+        self.assertContains(response, "Cancelar")
+        fields = {
+            "title": "Revisión de luminarias",
+            "description": "Confirmar estado en terreno.",
+            "goal": self.goal.pk,
+            "assigned_to": self.employee.pk,
+            "due_date": self.current.end_date.isoformat(),
+        }
+        invalid = self.client.post(url, fields)
+        self.assertContains(invalid, 'data-has-errors="1"')
+        self.assertContains(invalid, "El plazo debe estar dentro del período de la meta")
+        for field, value in fields.items():
+            self.assertEqual(str(invalid.context["form"][field].value()), str(value))
+        self.assertFalse(Task.objects.exists())
+        fields["due_date"] = self.future.end_date.isoformat()
+        success = self.client.post(url, fields)
+        self.assertTemplateUsed(success, "portal/modal_done.html")
+        self.assertTrue(TubeEntry.alive.filter(source_task__title=fields["title"]).exists())
+
+    def test_funcionario_no_ve_el_boton_ni_abre_el_modal(self):
+        self.client.force_login(self.employee.user)
+        self.assertNotContains(self.client.get(reverse("tasks")), "+ Nuevo compromiso")
+        self.assertEqual(self.client.get(reverse("task_create") + "?modal=1").status_code, 403)
+
     def test_manual_migration_links_existing_card_without_duplicates(self):
         task = Task.objects.create(goal=self.goal, title="Limpiar plaza", due_date=self.future.end_date)
         entry = TubeEntry.objects.create(

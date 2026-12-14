@@ -3,7 +3,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.db.models import Case, F, IntegerField, Prefetch, Q, Value, When
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import urlencode
 from django.views import View
@@ -23,7 +23,7 @@ from .period_context import operational_records, transfer_history
 from .access import ModulePermissionMixin
 from .modules import MODULE_ICONS, MODULE_LABELS
 from .audit import audit
-from .modal import ModalFormMixin
+from .modal import ModalFormMixin, is_modal
 from .institutional_goals import scoped_goals
 
 
@@ -188,7 +188,6 @@ class AgendaView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             "estados": Task._meta.get_field("status").choices,
             "can_create": info.can("tasks", "create"),
             "can_assign": can_assign,
-            "task_form": task_form,
             "can_create_task": can_create_task,
             "can_review": access.can_review_activities(self.request.user),
             "can_edit": info.can("tasks", "edit"),
@@ -202,6 +201,11 @@ class TaskForm(forms.ModelForm):
     class Meta:
         model = Task
         fields = ["title", "description", "goal", "due_date", "assigned_to"]
+        labels = {
+            "goal": "Meta trimestral",
+            "assigned_to": "Responsable",
+            "due_date": "Fecha de compromiso",
+        }
         widgets = {
             "description": forms.Textarea(attrs={"rows": 2}),
             "due_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
@@ -251,11 +255,29 @@ class TaskForm(forms.ModelForm):
         return cleaned
 
 
-class TaskCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
+class TaskCreateView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, View):
     """Crea una tarea desde el portal y la vincula al Tubo de Trabajo."""
 
     module = "tasks"
     action = "create"
+
+    def get(self, request):
+        if not access.can_assign_tasks(request):
+            raise PermissionDenied
+        return self._render_form(request, TaskForm(request=request))
+
+    def _render_form(self, request, form):
+        return render(request, "portal/task_form.html", {
+            "active_module": "tasks",
+            "form": form,
+        })
+
+    def _invalid_form(self, request, form):
+        if is_modal(request):
+            return self._render_form(request, form)
+        errores = "; ".join(error for values in form.errors.values() for error in values)
+        messages.error(request, f"No se pudo crear el compromiso: {errores}")
+        return redirect("tasks")
 
     @transaction.atomic
     def post(self, request):
@@ -263,9 +285,7 @@ class TaskCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
             raise PermissionDenied
         form = TaskForm(request.POST, request=request)
         if not form.is_valid():
-            errores = "; ".join(error for values in form.errors.values() for error in values)
-            messages.error(request, f"No se pudo crear el compromiso: {errores}")
-            return redirect("tasks")
+            return self._invalid_form(request, form)
 
         goal = get_object_or_404(
             form.fields["goal"].queryset.select_for_update(),
@@ -283,8 +303,8 @@ class TaskCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
         try:
             guardar_tarea_en_tubo(task, request.user)
         except ValidationError as exc:
-            messages.error(request, f"No se pudo crear el compromiso: {'; '.join(exc.messages)}")
-            return redirect("tasks")
+            form.add_error(None, exc.messages)
+            return self._invalid_form(request, form)
 
         audit(
             request,

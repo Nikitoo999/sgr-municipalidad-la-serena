@@ -6,24 +6,14 @@
 {% endblock %}
 {% block content %}
 <nav class="crumbs" aria-label="Ruta">Gestión municipal / {{ module_label }}</nav>
-<div class="titlebar"><h1>{{ module_label }}</h1></div>
+<div class="titlebar">
+  <h1>{{ module_label }}</h1>
+  {% if can_create_task %}
+  <a class="btn primary" href="{% url 'task_create' %}" data-sgr-modal data-modal-title="Nuevo compromiso">+ Nuevo compromiso</a>
+  {% endif %}
+</div>
 
-{% if can_create_task %}
-<section class="card" style="margin-bottom:16px">
-<h2>Crear y asignar compromiso</h2>
-<p class="meta">El compromiso quedará vinculado a la meta y al Tubo de Trabajo de la delegación.</p>
-<form method="post" action="{% url 'task_create' %}"
-      style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;align-items:end;margin-top:12px">
-    {% csrf_token %}
-    <div><label class="fl" for="{{ task_form.title.id_for_label }}">Título</label>{{ task_form.title }}</div>
-    <div><label class="fl" for="{{ task_form.goal.id_for_label }}">Meta trimestral</label>{{ task_form.goal }}</div>
-    <div><label class="fl" for="{{ task_form.assigned_to.id_for_label }}">Responsable</label>{{ task_form.assigned_to }}</div>
-    <div><label class="fl" for="{{ task_form.due_date.id_for_label }}">Fecha de compromiso</label>{{ task_form.due_date }}</div>
-    <div style="grid-column:1/-1"><label class="fl" for="{{ task_form.description.id_for_label }}">Descripción</label>{{ task_form.description }}</div>
-    <button class="btn primary" type="submit">Crear compromiso</button>
-</form>
-</section>
-{% elif can_assign %}
+{% if can_assign and not can_create_task %}
 <div class="state"><p>Para crear compromisos se requiere una meta de período abierto y un funcionario activo en la delegación.</p></div>
 {% endif %}
 

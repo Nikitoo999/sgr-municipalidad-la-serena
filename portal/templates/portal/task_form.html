@@ -1,0 +1,26 @@
+{% extends 'portal/base.html' %}
+{% load static %}
+{% block title %}Nuevo compromiso{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'portal/css/crud.css' %}?v=3">
+{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="Ruta">Gestión municipal / <a href="{% url 'tasks' %}">Agenda de tareas</a></nav>
+<div class="titlebar"><h1>Nuevo compromiso</h1></div>
+
+<form class="card fgrid" method="post" id="crudForm"{% if form.errors %} data-has-errors="1"{% endif %}>
+  {% csrf_token %}
+  {% for error in form.non_field_errors %}<p class="err" role="alert">{{ error }}</p>{% endfor %}
+  <div class="grid">
+    {% include 'portal/crud/_field.html' with field=form.title css='full' %}
+    {% include 'portal/crud/_field.html' with field=form.goal %}
+    {% include 'portal/crud/_field.html' with field=form.assigned_to %}
+    {% include 'portal/crud/_field.html' with field=form.due_date %}
+    {% include 'portal/crud/_field.html' with field=form.description css='full' %}
+  </div>
+  <div class="formfoot">
+    <a class="btn ghost" href="{% url 'tasks' %}" id="cancelBtn">Cancelar</a>
+    <button class="btn primary" type="submit">Crear compromiso</button>
+  </div>
+</form>
+{% endblock %}
