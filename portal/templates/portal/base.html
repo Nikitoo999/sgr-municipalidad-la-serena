@@ -314,8 +314,10 @@
       <span class="chat-title">Chat · {{ sgr_active_name }}</span>
       <button type="button" class="chat-close" id="chatCloseBtn" aria-label="Cerrar chat">{% sgr_icon 'x' 18 %}</button>
     </div>
-    <div class="chat-body" id="chatMessages" aria-live="polite"></div>
-    <form class="chat-form" id="chatForm" autocomplete="off">
+    <div class="chat-body" id="chatMessages" role="log" aria-live="polite">
+      <p class="chat-meta" id="chatStatus" role="status"></p>
+    </div>
+    <form class="chat-form" id="chatForm" autocomplete="off" data-no-disable="1">
       <input class="in" type="text" id="chatInput" placeholder="Escribe un mensaje…" maxlength="500" aria-label="Mensaje">
       <button class="btn primary" type="submit">Enviar</button>
     </form>
@@ -323,7 +325,7 @@
 </div>
 {% endif %}
 {% if not sgr_embed %}<script src="{% static 'portal/js/navigation.js' %}"></script>{% endif %}
-<script src="{% static 'portal/js/sgr.js' %}?v=8"></script>
+<script src="{% static 'portal/js/sgr.js' %}?v=9"></script>
 <script src="{% static 'portal/js/modal.js' %}?v=2"></script>
 <script src="{% static 'portal/js/profile_photo.js' %}?v=1"></script>
 {% block scripts %}{% endblock %}

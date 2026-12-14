@@ -10,8 +10,8 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 
 from operaciones.calculos import periodo_vigente
-from operaciones.models import Attention, PeriodTransfer
-from operaciones.periodos import TUBO_ABIERTO, atenciones_del_periodo, periodo_anterior, tubos_del_periodo
+from operaciones.models import Attention, PeriodTransfer, TubeEntry
+from operaciones.periodos import atenciones_del_periodo, tubos_del_periodo, tubos_visibles_en
 from sgr_core.models import Period
 
 from . import access
@@ -66,7 +66,9 @@ class SwitchPeriodView(LoginRequiredMixin, View):
 
 def _own_filters(period):
     return {
-        "tasks": Q(tube_entry__carried_to_period=period) | Q(tube_entry__carried_to_period__isnull=True, goal__period=period),
+        "tasks": Q(tube_entry__in=TubeEntry.alive.filter(tubos_del_periodo(period))) | Q(
+            tube_entry__isnull=True, goal__period=period,
+        ),
         "attentions": atenciones_del_periodo(period),
         "tubes": tubos_del_periodo(period),
     }
@@ -97,31 +99,24 @@ def operational_records(request):
 
     filters = _own_filters(period)
     records = {key: qs.filter(filters[key]) for key, qs in scoped.items()}
-    today = timezone.localdate()
-    if period.status == "En curso" and period.start_date <= today <= period.end_date:
-        permissions = access.get_access(request)
-        visible = (
-            (permissions.can("tasks", "view"), records["tasks"]),
-            (permissions.can("attentions", "view"), records["attentions"]),
-            (permissions.can("achievements", "view"), records["tubes"]),
+    records["tubes"] = scoped["tubes"].filter(tubos_visibles_en(period))
+    if period.status != "Cerrado":
+        older_unlinked = Q(tube_entry__isnull=True, goal__period__end_date__lt=period.start_date)
+        current_or_open = Q(tube_entry__in=TubeEntry.alive.filter(tubos_visibles_en(period)))
+        records["tasks"] = scoped["tasks"].filter(
+            filters["tasks"] | ((current_or_open | older_unlinked) & ~Q(status="Completada")),
         )
-        if not any(allowed and qs.exists() for allowed, qs in visible):
-            previous = periodo_anterior(period)
-            if previous is not None:
-                filters = _own_filters(previous)
-                records["tasks"] = scoped["tasks"].filter(
-                    filters["tasks"], due_date__lt=today,
-                ).exclude(status="Completada")
-                records["tubes"] = scoped["tubes"].filter(
-                    filters["tubes"], due_date__lt=today, status__in=TUBO_ABIERTO,
-                )
     request._sgr_operational_records = records
     return records
 
 
-def transfer_history(request, module):
+def transfer_history(request, module, delegation_id=None):
     period = active_period(request)
     scoped = _operational_querysets(request)[module]
     lookup = {"tasks": "tube__source_task__in", "tubes": "tube__in", "attentions": "attention__in"}[module]
     history = PeriodTransfer.objects.filter(origin=period, **{lookup: scoped}).select_related("destination")
+    if delegation_id:
+        history = history.filter(delegation_id=delegation_id)
+    if module == "tasks" and not access.can_access_letters(request.user):
+        history = history.exclude(tube__channel=TubeEntry.Channel.LETTERS)
     return Paginator(history, 30).get_page(request.GET.get("historial"))

@@ -241,6 +241,76 @@
     connectWebSocket();
   }
 
+  const chat = document.getElementById('chatFab');
+  if (chat) {
+    const panel = document.getElementById('chatPanel');
+    const status = document.getElementById('chatStatus');
+    const messages = document.getElementById('chatMessages');
+    const form = document.getElementById('chatForm');
+    const input = document.getElementById('chatInput');
+    const send = form.querySelector('button');
+    const delegation = document.body.dataset.delegation;
+    let socket;
+
+    function setChatOpen(open) {
+      panel.hidden = !open;
+      chat.setAttribute('aria-expanded', String(open));
+      if (!open) {
+        if (socket) socket.close();
+        chat.focus();
+        return;
+      }
+      send.disabled = true;
+      if (!delegation || delegation === 'ALL') {
+        status.textContent = 'Selecciona una delegación para abrir su chat.';
+        return;
+      }
+      const scheme = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+      const connection = new WebSocket(scheme + window.location.host + '/ws/chat/' + encodeURIComponent(delegation) + '/');
+      socket = connection;
+      status.textContent = 'Conectando…';
+      connection.addEventListener('open', function () {
+        if (socket !== connection) return;
+        status.textContent = '';
+        send.disabled = false;
+        input.focus();
+      });
+      connection.addEventListener('close', function () {
+        if (socket !== connection) return;
+        send.disabled = true;
+        status.textContent = 'Conexión cerrada. Vuelve a abrir el chat para reconectar.';
+      });
+      connection.addEventListener('message', function (event) {
+        if (socket !== connection) return;
+        const data = JSON.parse(event.data);
+        if (data.type !== 'chat') return;
+        const message = document.createElement('article');
+        message.className = 'chat-msg';
+        const meta = document.createElement('div');
+        meta.className = 'chat-meta';
+        meta.textContent = data.user + ' · ' + data.timestamp;
+        const text = document.createElement('div');
+        text.className = 'chat-text';
+        text.textContent = data.message;
+        message.append(meta, text);
+        messages.append(message);
+        if (messages.children.length > 101) messages.children[1].remove();
+        messages.scrollTop = messages.scrollHeight;
+      });
+    }
+
+    chat.addEventListener('click', function () { setChatOpen(panel.hidden); });
+    document.getElementById('chatCloseBtn').addEventListener('click', function () { setChatOpen(false); });
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text || !socket || socket.readyState !== WebSocket.OPEN) return;
+      socket.send(JSON.stringify({type: 'chat', message: text}));
+      input.value = '';
+      input.focus();
+    });
+  }
+
   // ==== Menú móvil ====
   var mb = document.getElementById('menuBtn');
   if (mb) {

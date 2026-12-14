@@ -86,14 +86,24 @@ class TubosTests(TestCase):
         self.assertEqual(resp.status_code, 403)
         self.assertFalse(TubeEntry.objects.filter(title="No debería").exists())
 
-    def test_filtro_por_canal(self):
+    def test_filtro_por_delegacion_incluye_antena_y_excluye_cartas(self):
         TubeEntry.objects.create(
             delegation=self.d1, channel="letters", title="Carta de prueba", requester="X",
             request_date=date(2026, 11, 4),
         )
+        TubeEntry.objects.create(
+            delegation=self.d1, channel="antenna", title="Gestión territorial histórica", requester="X",
+            request_date=date(2026, 11, 4),
+        )
         self.login()
-        resp = self.client.get(reverse("tubes"), {"canal": "letters"})
+        resp = self.client.get(reverse("tubes"), {"delegacion": self.d1.pk})
+        self.assertContains(resp, "Gestión territorial histórica")
+        self.assertNotContains(resp, "Reparación en Avenida del Mar")
         self.assertNotContains(resp, "Carta de prueba")
+        self.assertNotContains(resp, "Tubo Antena")
+        for profile in ("coord", "ana"):
+            self.login(profile)
+            self.assertEqual(self.client.get(reverse("tubes"), {"delegacion": self.d2.pk}).status_code, 403)
 
     # --- ingreso ---------------------------------------------------------
     def test_ingresar_solicitud_genera_codigo_de_verificacion(self):

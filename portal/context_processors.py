@@ -205,7 +205,7 @@ def sgr_context(request):
         "sgr_can_view_letters": bool(
             info.role
             and info.can("achievements", "view")
-            and (info.role.is_virtual or info.role.code == "ROL02")
+            and access.can_access_letters(request.user)
         ),
         "sgr_display_name": display_name,
         "sgr_initials": initials,

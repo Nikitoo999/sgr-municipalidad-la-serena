@@ -69,6 +69,26 @@ def vincular_tubo(task, user=None, *, buscar_migracion_anterior=False):
     return entry, True
 
 
+def asignar_seguimiento_en_tubo(entry, task, user):
+    """Vincula una tarea nueva a la gestión bloqueada y registra la asignación."""
+    from sgr_core.models import Period
+
+    if entry.intake_period_id is None:
+        entry.intake_period = Period.alive.filter(
+            start_date__lte=entry.request_date, end_date__gte=entry.request_date,
+        ).order_by("-start_date", "-pk").first()
+    task.save()
+    entry.source_task = task
+    entry.responsible = task.assigned_to
+    entry.due_date = task.due_date
+    entry.save(update_fields=["source_task", "responsible", "due_date", "intake_period", "updated_at"])
+    TubeStatusChange.objects.create(
+        entry=entry, kind=TubeStatusChange.Kind.REASSIGN, changed_by=user,
+        to_value=task.assigned_to.full_name, notes=f"Se asignó la tarea {task.code}.",
+    )
+    return task
+
+
 @transaction.atomic
 def derivar_atencion_en_tubo(attention, user=None):
     """Crea una única gestión de seguimiento en el tubo desde una atención."""

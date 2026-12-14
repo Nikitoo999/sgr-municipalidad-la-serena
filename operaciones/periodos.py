@@ -63,13 +63,27 @@ def periodo_anterior(period):
 
 def tubos_originados_en(period):
     """Período de la meta para tareas vinculadas y fecha para solicitudes directas."""
-    return Q(source_task__goal__period=period) | Q(source_task__isnull=True, intake_period=period) | Q(
+    return Q(intake_period=period) | Q(intake_period__isnull=True, source_task__goal__period=period) | Q(
         source_task__isnull=True, intake_period__isnull=True, request_date__range=(period.start_date, period.end_date),
     )
 
 
 def tubos_del_periodo(period):
     return (Q(carried_to_period__isnull=True) & tubos_originados_en(period)) | Q(carried_to_period=period)
+
+
+def tubos_visibles_en(period):
+    current = tubos_del_periodo(period)
+    if period.status == "Cerrado":
+        return current
+    prior = Q(carried_to_period__end_date__lt=period.start_date) | (
+        Q(carried_to_period__isnull=True) & (
+            Q(intake_period__end_date__lt=period.start_date)
+            | Q(intake_period__isnull=True, source_task__goal__period__end_date__lt=period.start_date)
+            | Q(intake_period__isnull=True, source_task__isnull=True, request_date__lt=period.start_date)
+        )
+    )
+    return current | (Q(status__in=TUBO_ABIERTO) & prior)
 
 
 def atenciones_ingresadas_en(period):
@@ -93,7 +107,7 @@ def pendientes(period, delegation_ids=None):
     from operaciones.models import Attention, TubeEntry
 
     tubos = TubeEntry.alive.filter(source_task__deleted_at__isnull=True, status__in=TUBO_ABIERTO).filter(
-        tubos_del_periodo(period)
+        tubos_visibles_en(period)
     )
     atenciones = Attention.alive.filter(atenciones_del_periodo(period), status__in=ATENCION_ABIERTA)
     if delegation_ids is not None:
@@ -102,13 +116,34 @@ def pendientes(period, delegation_ids=None):
     return tubos, atenciones
 
 
+def traspasar_tubo(entrada, origen, destino, user):
+    """Mueve la gestión bloqueada preservando su tarea, plazo y evidencias."""
+    from operaciones.models import PeriodTransfer, Task, TubeStatusChange
+
+    PeriodTransfer.objects.create(
+        origin=origen, destination=destino, delegation_id=entrada.delegation_id,
+        code=entrada.code, description=entrada.title, tube=entrada,
+    )
+    entrada.priority = True
+    entrada.priority_reason = f"Traspaso con prioridad desde {origen.name}"
+    entrada.carried_to_period = destino
+    entrada.status = "pending"
+    entrada.save(update_fields=["status", "priority", "priority_reason", "carried_to_period", "updated_at"])
+    if entrada.source_task_id:
+        Task.alive.filter(pk=entrada.source_task_id).exclude(status="Completada").update(status="Pendiente")
+    TubeStatusChange.objects.create(
+        entry=entrada, kind=TubeStatusChange.Kind.PRIORITY, from_value=origen.name[:80],
+        to_value=destino.name[:80], notes=entrada.priority_reason, changed_by=user,
+    )
+
+
 @transaction.atomic
 def cerrar_trimestre(period, destino, user):
     """Cierra ``period`` y traspasa sus pendientes a ``destino`` con prioridad.
 
     Devuelve ``{"tubos": n, "atenciones": m, "avisos": k}``.
     """
-    from operaciones.models import Notice, PeriodTransfer, Task, TubeStatusChange
+    from operaciones.models import Notice, PeriodTransfer, Task, TubeEntry
     from operaciones.resultados_metas import capturar_resultados
     from operaciones.tareas_tubos import vincular_tubo
 
@@ -138,18 +173,9 @@ def cerrar_trimestre(period, destino, user):
 
     n_tubos = n_atenciones = 0
     for entrada in tubos.select_for_update():
-        registrar(entrada.delegation_id, entrada.code, entrada.title, tube=entrada)[0] += 1
-        entrada.priority = True
-        entrada.priority_reason = motivo
-        entrada.carried_to_period = destino
-        entrada.status = "pending"
-        entrada.save(update_fields=["status", "priority", "priority_reason", "carried_to_period", "updated_at"])
-        if entrada.source_task_id:
-            Task.alive.filter(pk=entrada.source_task_id).exclude(status="Completada").update(status="Pendiente")
-        TubeStatusChange.objects.create(
-            entry=entrada, kind=TubeStatusChange.Kind.PRIORITY, from_value=locked.name[:80],
-            to_value=destino.name[:80], notes=motivo, changed_by=user,
-        )
+        traspasar_tubo(entrada, locked, destino, user)
+        if entrada.channel != TubeEntry.Channel.LETTERS:
+            por_delegacion.setdefault(entrada.delegation_id, [0, 0])[0] += 1
         n_tubos += 1
 
     for atencion in atenciones.select_for_update():
@@ -168,6 +194,8 @@ def cerrar_trimestre(period, destino, user):
 
     avisos = 0
     for delegation_id, (nt, na) in por_delegacion.items():
+        if not nt and not na:
+            continue
         partes = []
         if nt:
             partes.append(f"{nt} solicitud{'es' if nt != 1 else ''} del tubo")

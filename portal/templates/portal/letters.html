@@ -22,6 +22,15 @@
         {% endfor %}
       </select>
     </div>
+    <div class="field">
+      <label for="letterFilterDelegation">Delegación</label>
+      <select class="in" id="letterFilterDelegation" name="delegacion">
+        <option value="">Todas las delegaciones</option>
+        {% for delegation in filter_delegations %}
+        <option value="{{ delegation.pk }}"{% if selected_delegation == delegation.pk|stringformat:"s" %} selected{% endif %}>{{ delegation.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
     <button class="btn soft" type="submit">Filtrar</button>
   </form>
 </section>
@@ -44,7 +53,7 @@
         <td>{{ entry.requester|default:"—" }}</td>
         <td>{{ entry.responsible.full_name|default:"Sin asignar" }}</td>
         <td>{{ entry.delegation.name }}</td>
-        <td>{% if entry.carried_to_period %}Traspaso · {{ entry.carried_to_period.name }}{% elif entry.intake_period %}{{ entry.intake_period.name }}{% else %}Fecha {{ entry.request_date|date:"d-m-Y" }}{% endif %}</td>
+        <td>{{ entry.origin_period_label }}{% if entry.carried_to_period %} → {{ entry.carried_to_period.name }}{% endif %}</td>
         <td>
           <span class="badge {% if entry.status == 'done' %}b-ok{% elif entry.status == 'in_progress' %}b-warn{% elif entry.status == 'pending' %}b-info{% else %}b-off{% endif %}">
             {{ entry.get_status_display }}
@@ -59,6 +68,13 @@
       </tbody>
     </table>
   </div>
+  {% if entries.has_other_pages %}
+  <nav aria-label="Páginas de cartas">
+    {% if entries.has_previous %}<a href="?{{ querystring }}&amp;page={{ entries.previous_page_number }}">Anterior</a>{% endif %}
+    <span>{{ entries.number }} de {{ entries.paginator.num_pages }}</span>
+    {% if entries.has_next %}<a href="?{{ querystring }}&amp;page={{ entries.next_page_number }}">Siguiente</a>{% endif %}
+  </nav>
+  {% endif %}
   {% else %}
   <p class="state">No hay gestiones en el tubo de cartas.</p>
   {% endif %}

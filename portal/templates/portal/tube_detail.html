@@ -50,7 +50,7 @@
   </p>
   {% if e.priority_reason %}<p class="meta">{{ e.priority_reason }}</p>{% endif %}
   <dl class="td-grid">
-    <div><dt>Canal</dt><dd>{{ e.get_channel_display }}</dd></div>
+    <div><dt>Período de origen</dt><dd>{{ e.origin_period_label }}</dd></div>
     <div><dt>Delegación</dt><dd>{{ e.delegation.code }} · {{ e.delegation.name }}</dd></div>
     <div><dt>Solicitante</dt><dd>{{ e.requester }}{% if e.organization %} · {{ e.organization.name }}{% endif %}</dd></div>
     <div><dt>Teléfono</dt><dd>{{ e.contact_phone|default:"—" }}</dd></div>
@@ -68,6 +68,17 @@
   {% if e.notes %}<p><strong>Avance y observaciones:</strong> {{ e.notes }}</p>{% endif %}
   {% if e.proof_image %}<p><a href="{{ e.proof_image.url }}" target="_blank" rel="noopener">Ver foto de respaldo</a></p>{% endif %}
 </section>
+
+{% if follow_up_form %}
+<section class="card">
+  <h2>Asignar tarea de seguimiento</h2>
+  <form method="post" action="{% url 'tube_follow_up' e.pk %}" class="grid">
+    {% csrf_token %}
+    {{ follow_up_form.as_div }}
+    <button class="btn primary" type="submit">Asignar tarea</button>
+  </form>
+</section>
+{% endif %}
 
 {% if can_edit and e.status != 'done' and e.status != 'not_applicable' %}
 <section class="card" aria-labelledby="accTitle" style="margin-top:14px">

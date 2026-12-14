@@ -23,7 +23,7 @@ from .audit_views import AuditLogView
 from .notices_views import AlertReviewView, NoticesMarkReadView, NoticesView
 from .tubes_views import (
     LetterTubeCreateView, LetterTubeListView, TubeCloseView, TubeCommentView, TubeCreateView, TubeDetailView, TubeListView,
-    TubeReassignView, TubeRescheduleView, TubeStatusView,
+    TubeFollowUpView, TubeReassignView, TubeRescheduleView, TubeStatusView,
 )
 from .api import urls as api_urls
 from .reports_views import ReportsChartsView, ReportsView
@@ -118,6 +118,7 @@ urlpatterns = [
     path('avisos/marcar-leidos/', NoticesMarkReadView.as_view(), name='notices_mark_read'),
     path('avisos/alerta-revisada/', AlertReviewView.as_view(), name='alert_review'),
     path('cumplimiento/tubos/nuevo/', TubeCreateView.as_view(), name='tube_create'),
+    path('cumplimiento/tubos/<int:entry_id>/seguimiento/', TubeFollowUpView.as_view(), name='tube_follow_up'),
     path('cumplimiento/tubos/<int:entry_id>/estado/', TubeStatusView.as_view(), name='tube_status'),
     path('cumplimiento/tubos/<int:entry_id>/cerrar/', TubeCloseView.as_view(), name='tube_close'),
     path('cumplimiento/tubos/<int:entry_id>/', TubeDetailView.as_view(), name='tube_detail'),

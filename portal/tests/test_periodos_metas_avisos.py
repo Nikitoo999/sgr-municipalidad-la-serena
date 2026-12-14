@@ -79,7 +79,7 @@ class CierreTrimestreTests(PeriodBase):
         meta = InstitutionalGoal.objects.create(name="Meta", delegation=self.d1, period=self.t3, weight=100)
         tarea = Task.objects.create(goal=meta, title="Tarea sin tubo", due_date=self.t3.end_date,
                                     assigned_to=self.ana)
-        self.login("coord")
+        self.login("superadmin")
         cierre = reverse("period_close")
         self.client.post(cierre, {"periodo": self.t3.pk, "confirmar": "1"})
         self.assertEqual(PeriodTransfer.objects.filter(origin=self.t3).count(), 3)
@@ -105,7 +105,7 @@ class CierreTrimestreTests(PeriodBase):
         self.assertEqual(self.client.get(reverse("home")).context["kpis"]["pendientes"], 3)
 
     def test_cierre_con_fechas_invalidas_conserva_origen_y_pendientes(self):
-        self.login("coord")
+        self.login("superadmin")
         self.t4.delete()
         response = self.client.post(reverse("period_close"), {
             "periodo": self.t3.pk, "confirmar": "1", "destino": "nuevo", "name": "Cruce",
@@ -116,19 +116,20 @@ class CierreTrimestreTests(PeriodBase):
         self.assertEqual(self.t3.status, "En curso")
         self.assertFalse(Period.objects.filter(name="Cruce").exists())
 
-    def test_coordinador_cierra_tambien_otra_delegacion(self):
+    def test_coordinador_no_ve_cartas_ni_gestiones_de_otra_delegacion_en_cierre(self):
         otra = make_delegation("Delegación norte", "DEL02")
         entrada = TubeEntry.objects.create(delegation=otra, title="Solicitud de otra delegación",
                                            requester="Vecina", request_date=self.t3.start_date)
-        self.login("delegado")
-        self.assertNotContains(self.client.get(reverse("period_close")), entrada.title)
+        carta = TubeEntry.objects.create(delegation=self.d1, title="Carta privada en cierre",
+                                         channel="letters", requester="Vecina", request_date=self.t3.start_date)
         self.login("coord")
-        self.assertContains(self.client.get(reverse("period_close"), {"periodo": self.t3.pk}), entrada.title)
-        self.client.post(reverse("period_close"), {"periodo": self.t3.pk, "confirmar": "1"})
+        url = reverse("period_close")
+        page = self.client.get(url, {"periodo": self.t3.pk})
+        self.assertNotContains(page, entrada.title)
+        self.assertNotContains(page, carta.title)
+        self.assertEqual(self.client.post(url, {"periodo": self.t3.pk, "confirmar": "1"}).status_code, 403)
         entrada.refresh_from_db()
-        self.assertEqual(entrada.carried_to_period, self.t4)
-        self.login("delegado")
-        self.assertNotContains(self.client.get(reverse("period_close")), entrada.title)
+        self.assertIsNone(entrada.carried_to_period)
 
     def test_error_durante_cierre_revierte_destino_y_traspasos(self):
         from unittest.mock import patch
@@ -136,7 +137,7 @@ class CierreTrimestreTests(PeriodBase):
 
         tubo, _, _ = self.crear_pendientes()
         self.t4.delete()
-        self.login("coord")
+        self.login("superadmin")
         with patch.object(Notice.objects, "create", side_effect=ValueError("Error de prueba")):
             self.client.post(reverse("period_close"), {
                 "periodo": self.t3.pk, "confirmar": "1", "destino": "nuevo", "name": "Destino",
@@ -154,8 +155,8 @@ class CierreTrimestreTests(PeriodBase):
         with self.assertRaises(ValueError):
             reglas.cerrar_trimestre(self.t3, self.t4, None)
 
-    def test_coordinador_cierra_y_delegado_solo_consulta(self):
-        self.login("coord")
+    def test_administrador_cierra_y_delegado_solo_consulta(self):
+        self.login("superadmin")
         self.assertEqual(self.client.get(reverse("period_close")).status_code, 200)
         resp = self.client.post(reverse("period_close"), {"periodo": self.t3.pk, "confirmar": "1"})
         self.assertEqual(resp.status_code, 302)

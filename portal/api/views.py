@@ -2,8 +2,9 @@
 
 import json
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Case, IntegerField, Q, Value, When
 from django.http import JsonResponse
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
@@ -12,10 +13,13 @@ from django.utils import timezone
 
 from portal.access import get_access
 from portal.api.files import evidence_storage_name, protected_file_response
-from portal.api.policies import can_submit_task_evidence, entry_in_mobile_scope
-from portal.tubes_views import reviewable_tubes, locked_tube, task_activities
-from portal.api.serializers import serialize_entry
-from operaciones.models import TubeEntry, Evidence
+from portal.api.policies import can_read_task_evidence, can_submit_task_evidence, letter_task_scope
+from portal.tubes_views import locked_tube, tubos_del_alcance, selected_tube_delegation, task_activities, tube_delegations
+from portal.agenda_views import tareas_del_alcance
+from portal.period_context import active_period, operational_records
+from operaciones.periodos import TUBO_ABIERTO, tubos_visibles_en
+from portal.api.serializers import AGENDA_STATUSES, serialize_agenda_task, serialize_entry
+from operaciones.models import Evidence, Task, TubeEntry
 from operaciones.tareas_tubos import EvidenceSubmissionConflict, guardar_evidencia_actividad
 from portal.validators import validate_image_file
 
@@ -56,6 +60,7 @@ def _parse_body(request):
 
 @method_decorator(csrf_exempt, name="dispatch")
 class CompromisoListView(View):
+    agenda = False
     """GET /api/v1/compromisos/"""
 
     def get(self, request):
@@ -66,17 +71,48 @@ class CompromisoListView(View):
         if not get_access(request).can("achievements", "view"):
             return _err("No tienes permiso para consultar compromisos.", code="sin_permiso", status=403)
 
-        qs = reviewable_tubes(request).select_related(
-            "delegation", "responsible__user", "organization",
-        ).order_by("-request_date", "-pk")
+        qs = tubos_del_alcance(request)
+        if self.agenda:
+            if get_access(request).role.scope == "own_records":
+                qs = qs.filter(
+                    Q(source_task__assigned_to__user=request.user)
+                    | Q(source_task__isnull=True, responsible__user=request.user),
+                )
+            qs = TubeEntry.alive.filter(Q(pk__in=qs) | Q(pk__in=letter_task_scope(request)))
+        try:
+            selected = selected_tube_delegation(request, tube_delegations(request.user))
+        except PermissionDenied:
+            return _err("Delegación fuera de alcance.", code="sin_permiso", status=403)
+        if selected:
+            qs = qs.filter(delegation_id=selected)
+        period = active_period(request)
+        if period:
+            qs = qs.filter(tubos_visibles_en(period))
+        qs = qs.select_related(
+            "delegation", "responsible__user", "organization", "source_task__goal__period",
+            "source_task__assigned_to__user", "intake_period",
+        ).annotate(
+            atraso=Case(
+                When(status__in=TUBO_ABIERTO, due_date__lt=timezone.localdate(), then=Value(0)),
+                When(priority=True, then=Value(1)), default=Value(2), output_field=IntegerField(),
+            ),
+        ).order_by("atraso", "due_date", "-request_date", "-pk")
+
+        unlinked = Task.alive.none()
+        if self.agenda and get_access(request).can("tasks", "view"):
+            unlinked = operational_records(request)["tasks"].filter(tube_entry__isnull=True)
+            if selected:
+                unlinked = unlinked.filter(goal__delegation_id=selected)
 
         estado = request.GET.get("estado", "")
         if estado in dict(TubeEntry.Status.choices):
             qs = qs.filter(status=estado)
+            unlinked = unlinked.filter(status__in=[label for label, value in AGENDA_STATUSES.items() if value == estado])
 
         vencidos = request.GET.get("vencidos", "")
         if vencidos == "1":
             hoy = timezone.localdate()
+            unlinked = unlinked.filter(due_date__lt=hoy).exclude(status="Completada")
             qs = qs.filter(
                 status__in=(
                     TubeEntry.Status.RECEIVED,
@@ -88,8 +124,19 @@ class CompromisoListView(View):
 
         busca = request.GET.get("busca", "").strip()
         if busca:
-            from django.db.models import Q
-            qs = qs.filter(Q(code__icontains=busca) | Q(title__icontains=busca))
+            code = busca.upper().removeprefix("TUB-")
+            text = Q(title__icontains=busca)
+            if code.isascii() and code.isdigit() and len(code) < 19:
+                text |= Q(pk=int(code))
+            if self.agenda:
+                letters = Q(channel=TubeEntry.Channel.LETTERS)
+                text = (~letters & text) | (letters & Q(source_task__title__icontains=busca))
+            qs = qs.filter(text)
+            task_code = busca.upper().removeprefix("TAR-")
+            task_search = Q(title__icontains=busca)
+            if task_code.isascii() and task_code.isdecimal() and len(task_code) < 19:
+                task_search |= Q(pk=int(task_code))
+            unlinked = unlinked.filter(task_search)
 
         try:
             limit = int(request.GET.get("limit", "20"))
@@ -102,8 +149,12 @@ class CompromisoListView(View):
         limit = min(max(limit, 1), 100)
 
         total = qs.count()
-        page = qs[offset:offset + limit]
-        results = [serialize_entry(e) for e in page]
+        can_edit = get_access(request).can("achievements", "edit")
+        if self.agenda and unlinked.exists():
+            total += unlinked.count()
+            results = _agenda_page(qs, unlinked, offset, limit, can_edit)
+        else:
+            results = [serialize_entry(e, can_edit=can_edit) for e in qs[offset:offset + limit]]
 
         return _ok({
             "results": results,
@@ -116,20 +167,29 @@ class CompromisoListView(View):
 
 @method_decorator(csrf_exempt, name="dispatch")
 class CompromisoDetailView(View):
+    agenda = False
     """GET /api/v1/compromisos/<entry_id>/"""
 
-    def get(self, request, entry_id):
+    def get(self, request, entry_id=None, task_id=None):
         err = _require_auth(request)
         if err:
             return err
 
-        entrada = _get_reviewable_entry(request, entry_id)
+        if task_id is not None:
+            task = _get_mobile_task(request, task_id)
+            if isinstance(task, JsonResponse):
+                return task
+            return _ok(serialize_agenda_task(task, detail=True, can_submit=can_submit_task_evidence(request, task)))
+
+        entrada = _get_reviewable_entry(request, entry_id, agenda=self.agenda)
         if isinstance(entrada, JsonResponse):
             return entrada
 
         data = serialize_entry(
             entrada,
-            include_activities=True,
+            include_activities=bool(entrada.source_task_id and can_read_task_evidence(request, entrada)),
+            can_edit=get_access(request).can("achievements", "edit"),
+            can_submit=can_submit_task_evidence(request, entrada.source_task),
             include_history=True,
             include_comments=True,
         )
@@ -214,24 +274,31 @@ class CompromisoCloseView(View):
 
 @method_decorator(csrf_exempt, name="dispatch")
 class CompromisoEvidenceView(View):
+    agenda = False
     """POST /api/v1/compromisos/<entry_id>/evidencia/"""
 
     @transaction.atomic
-    def post(self, request, entry_id):
+    def post(self, request, entry_id=None, task_id=None):
         err = _require_auth(request)
         if err:
             return err
 
-        entrada = _get_reviewable_entry(request, entry_id, lock=True)
-        if isinstance(entrada, JsonResponse):
-            return entrada
+        if task_id is not None:
+            task = _get_mobile_task(request, task_id)
+            if isinstance(task, JsonResponse):
+                return task
+        else:
+            entrada = _get_reviewable_entry(request, entry_id, lock=True, agenda=self.agenda)
+            if isinstance(entrada, JsonResponse):
+                return entrada
+            task = entrada.source_task
 
-        if not entrada.source_task_id:
+        if task is None:
             return _err("Este compromiso no tiene actividades asociadas.", code="sin_actividades", status=400)
-        if not can_submit_task_evidence(request, entrada):
+        if not can_submit_task_evidence(request, task):
             return _err("No tienes autorización para subir evidencia a esta tarea.", code="sin_permiso", status=403)
 
-        actividades = list(task_activities(entrada.source_task_id))
+        actividades = list(task_activities(task.pk))
         if not actividades:
             return _err("No hay actividades para este compromiso.", code="sin_actividades", status=400)
 
@@ -321,22 +388,29 @@ class TubeProofImageView(View):
 
 
 class EvidenceFileView(View):
+    agenda = False
     """Descarga autenticada de una evidencia asociada al compromiso."""
 
-    def get(self, request, entry_id, evidence_id):
+    def get(self, request, evidence_id, entry_id=None, task_id=None):
         err = _require_auth(request)
         if err:
             return err
 
-        entrada = _get_reviewable_entry(request, entry_id)
-        if isinstance(entrada, JsonResponse):
-            return entrada
-        if not entrada.source_task_id:
-            return _err("Archivo no encontrado.", code="no_encontrado", status=404)
+        if task_id is not None:
+            task = _get_mobile_task(request, task_id)
+            if isinstance(task, JsonResponse):
+                return task
+        else:
+            entrada = _get_reviewable_entry(request, entry_id, agenda=self.agenda)
+            if isinstance(entrada, JsonResponse):
+                return entrada
+            if not entrada.source_task_id or not can_read_task_evidence(request, entrada):
+                return _err("Archivo no encontrado.", code="no_encontrado", status=404)
+            task = entrada.source_task
 
         evidencia = Evidence.alive.filter(
             pk=evidence_id,
-            activity__task_id=entrada.source_task_id,
+            activity__task_id=task.pk,
             activity__deleted_at__isnull=True,
         ).first()
         if evidencia is None:
@@ -349,7 +423,41 @@ class EvidenceFileView(View):
         return response
 
 
-def _get_reviewable_entry(request, entry_id, lock=False):
+def _agenda_page(entries, tasks, offset, limit, can_edit):
+    tasks = tasks.select_related("goal__period", "goal__delegation", "assigned_to__user")
+    order_fields = ("atraso", "due_date", "record_type", "pk")
+    entries_keys = entries.order_by().annotate(record_type=Value(0)).values(*order_fields)
+    tasks_keys = tasks.order_by().annotate(
+        atraso=Case(
+            When(due_date__lt=timezone.localdate(), status__in=("Pendiente", "En Progreso"), then=Value(0)),
+            default=Value(2), output_field=IntegerField(),
+        ),
+        record_type=Value(1),
+    ).values(*order_fields)
+    keys = list(entries_keys.union(tasks_keys).order_by("atraso", "due_date", "record_type", "pk")[offset:offset + limit])
+    matched_entries = entries.in_bulk(row["pk"] for row in keys if row["record_type"] == 0)
+    matched_tasks = tasks.in_bulk(row["pk"] for row in keys if row["record_type"] == 1)
+    return [
+        serialize_agenda_task(matched_tasks[row["pk"]]) if row["record_type"]
+        else serialize_entry(matched_entries[row["pk"]], can_edit=can_edit)
+        for row in keys
+    ]
+
+
+def _get_mobile_task(request, task_id):
+    info = get_access(request)
+    if not info.can("tasks", "view"):
+        return _err("No tienes permiso para consultar tareas.", code="sin_permiso", status=403)
+    task = tareas_del_alcance(request).filter(
+        Q(tube_entry__isnull=True) | Q(assigned_to__user=request.user),
+        pk=task_id,
+    ).select_related("goal__period", "goal__delegation", "assigned_to__user").first()
+    if task is None:
+        return _err("Tarea no encontrada.", code="no_encontrado", status=404)
+    return task
+
+
+def _get_reviewable_entry(request, entry_id, lock=False, agenda=False):
     """Devuelve la TubeEntry si el usuario puede verla, o JsonResponse de error."""
     from django.http import Http404
 
@@ -357,10 +465,16 @@ def _get_reviewable_entry(request, entry_id, lock=False):
         return _err("No tienes permiso para consultar compromisos.", code="sin_permiso", status=403)
 
     try:
-        queryset = reviewable_tubes(request).select_related("source_task__goal")
+        queryset = tubos_del_alcance(request)
+        if lock and get_access(request).role.scope == "own_records":
+            queryset = queryset.filter(
+                Q(source_task__assigned_to__user=request.user)
+                | Q(source_task__isnull=True, responsible__user=request.user),
+            )
+        if agenda:
+            queryset = TubeEntry.alive.filter(Q(pk__in=queryset) | Q(pk__in=letter_task_scope(request)))
+        queryset = queryset.select_related("source_task__goal", "source_task__assigned_to__user")
         entrada = locked_tube(queryset, entry_id) if lock else queryset.get(pk=entry_id)
     except (TubeEntry.DoesNotExist, Http404):
-        return _err("Compromiso no encontrado o no tienes acceso.", code="no_encontrado", status=404)
-    if not entry_in_mobile_scope(request, entrada):
         return _err("Compromiso no encontrado o no tienes acceso.", code="no_encontrado", status=404)
     return entrada

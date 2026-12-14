@@ -376,7 +376,7 @@ async function cargarCompromisos(reset = true) {
 
   try {
     const params = parametrosLista(estado.offset);
-    const { response, data } = await fetchApi(`/compromisos/?${params}`);
+    const { response, data } = await fetchApi(`/agenda/?${params}`);
     if (!response || !data) {
       return;
     }
@@ -410,7 +410,7 @@ async function actualizarResumen() {
 
   do {
     const params = parametrosLista(offset, 100);
-    const { response, data } = await fetchApi(`/compromisos/?${params}`);
+    const { response, data } = await fetchApi(`/agenda/?${params}`);
     if (!response || !data || !response.ok || !data.ok) {
       throw new Error(data?.message || "No fue posible cargar el resumen.");
     }
@@ -421,7 +421,13 @@ async function actualizarResumen() {
       if (compromiso.status !== "done" && compromiso.status !== "not_applicable") {
         abiertos += 1;
       }
-      if (compromiso.vencida) {
+      if (compromiso.priority) {
+      marcas.append(crearMarca("Prioritaria", "marca-por-vencer"));
+    }
+    if (compromiso.origin_period) {
+      meta.append(crearElemento("span", "", compromiso.origin_period));
+    }
+    if (compromiso.vencida) {
         vencidos += 1;
       } else if (compromiso.proxima_a_vencer) {
         porVencer += 1;
@@ -472,7 +478,7 @@ function renderCompromisos() {
     const tarjeta = document.createElement("button");
     tarjeta.className = "tarjeta-compromiso";
     tarjeta.type = "button";
-    tarjeta.addEventListener("click", () => verDetalle(compromiso.id));
+    tarjeta.addEventListener("click", () => verDetalle(compromiso.ruta || compromiso.id));
 
     const codigo = document.createElement("div");
     codigo.className = "codigo";
@@ -516,15 +522,6 @@ function formatearFechaHora(fecha) {
     return "—";
   }
   return new Date(fecha).toLocaleString("es-CL");
-}
-
-function etiquetaCanal(canal) {
-  const etiquetas = {
-    delegation: "Tubo de la delegación",
-    antenna: "Tubo Antena",
-    letters: "Tubo Cartas",
-  };
-  return etiquetas[canal] || canal || "";
 }
 
 function crearImagenEvidencia(url, descripcion) {
@@ -591,7 +588,8 @@ function renderDetalle(detalle) {
     crearCampo("Fecha de compromiso", formatearFecha(detalle.due_date)),
     crearCampo("Responsable", detalle.responsible_name),
     crearCampo("Delegación", detalle.delegation_name),
-    crearCampo("Canal", etiquetaCanal(detalle.channel)),
+    crearCampo("Período de origen", detalle.origin_period),
+    crearCampo("Prioridad", detalle.vencida ? "Vencida" : detalle.priority ? "Prioritaria" : ""),
     crearCampo("Fecha de solicitud", formatearFecha(detalle.request_date)),
     crearCampo("Solicitante", detalle.requester),
     crearCampo("Territorio", detalle.territory),
@@ -625,10 +623,10 @@ function renderDetalle(detalle) {
   contenedor.append(resumen);
 
   const acciones = crearElemento("div", "detalle-acciones");
-  if (detalle.es_tarea && detalle.actividades?.length) {
+  if (detalle.puede_subir_evidencia && detalle.actividades?.length) {
     const botonEvidencia = crearElemento("button", "btn primary block", "Subir evidencia");
     botonEvidencia.type = "button";
-    botonEvidencia.addEventListener("click", () => abrirEvidencia(detalle.id));
+    botonEvidencia.addEventListener("click", () => abrirEvidencia(detalle.ruta || detalle.id));
     acciones.append(botonEvidencia);
   }
   if (detalle.puede_cerrar) {
@@ -732,7 +730,7 @@ async function verDetalle(id) {
   ir("pantalla-detalle");
 
   try {
-    const { response, data } = await fetchApi(`/compromisos/${id}/`);
+    const { response, data } = await fetchApi(`/agenda/${id}/`);
     if (!response || !data) {
       return;
     }
@@ -880,7 +878,7 @@ async function abrirEvidencia(entryId) {
   ir("pantalla-evidencia");
 
   try {
-    const { response, data } = await fetchApi(`/compromisos/${entryId}/`);
+    const { response, data } = await fetchApi(`/agenda/${entryId}/`);
     if (!response || !data) {
       return;
     }
@@ -985,7 +983,7 @@ async function enviarEvidencia() {
     formData.append("foto", estado.evidenciaArchivo, "evidencia.jpg");
     formData.append("actividad_id", actividadId);
     const { response, data } = await fetchApi(
-      `/compromisos/${estado.evidenciaEntryId}/evidencia/`,
+      `/agenda/${estado.evidenciaEntryId}/evidencia/`,
       { method: "POST", body: formData },
       false,
     );

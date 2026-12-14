@@ -8,8 +8,7 @@
 - Cierre de trimestre: los pendientes (tubo y atenciones) pasan al trimestre
   siguiente con PRIORIDAD y aviso (``operaciones.periodos``).
 
-El coordinador y el superadministrador gestionan el cierre municipal.
-El delegado consulta los pendientes y el historial de su delegación.
+El administrador ejecuta el cierre municipal. La consulta respeta el alcance de cada perfil.
 """
 
 from datetime import timedelta
@@ -27,10 +26,11 @@ from django.views.generic import TemplateView
 from operaciones import periodos as reglas_periodo
 from operaciones.calculos import periodo_vigente
 from sgr_core.models import Period
-from operaciones.models import PeriodTransfer, Task
+from operaciones.models import PeriodTransfer, Task, TubeEntry
 from ..period_context import SESSION_KEY, requested_period
 
-from ..access import ModulePermissionMixin, allowed_delegations, get_access, get_role
+from ..access import ModulePermissionMixin, can_access_letters, get_access
+from ..tubes_views import tube_delegations
 from ..audit import audit
 from ..modules import MODULE_ICONS, MODULE_LABELS
 from .config import CELL_STATUS, ColumnSpec, ModuleConfig, register_module
@@ -136,10 +136,9 @@ register_module(PERIODS_MODULE)
 
 def _scope_delegation_ids(request):
     """Delegaciones cuyos pendientes ve el usuario (None = todas)."""
-    role = get_role(request.user)
-    if role is not None and (role.scope == "all" or role.code == "ROL02"):
+    if can_access_letters(request.user):
         return None
-    return [d.pk for d in allowed_delegations(request.user)]
+    return [d.pk for d in tube_delegations(request.user)]
 
 
 class PeriodCloseView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
@@ -150,12 +149,7 @@ class PeriodCloseView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
     action = "view"
 
     def _can_manage(self):
-        role = get_role(self.request.user)
-        return (
-            role is not None and (role.code == "ROL02" or (
-                role.scope == "all" and get_access(self.request).can("periods", "edit")
-            ))
-        )
+        return can_access_letters(self.request.user) and get_access(self.request).can("periods", "edit")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -172,7 +166,7 @@ class PeriodCloseView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         scope = _scope_delegation_ids(self.request)
         history = PeriodTransfer.objects.select_related("origin", "destination", "delegation")
         if scope is not None:
-            history = history.filter(delegation_id__in=scope)
+            history = history.filter(delegation_id__in=scope).exclude(tube__channel=TubeEntry.Channel.LETTERS)
         history_page = Paginator(history, 50).get_page(self.request.GET.get("historial"))
         destinos, siguiente_nuevo = [], ""
         new_form = None
@@ -190,7 +184,9 @@ class PeriodCloseView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
                     "name": reglas_periodo.nombre_trimestre(inicio), "start_date": inicio, "end_date": fin,
                 })
                 siguiente_nuevo = reglas_periodo.nombre_trimestre(inicio)
-            t_qs, a_qs = reglas_periodo.pendientes(seleccionado, _scope_delegation_ids(self.request))
+            t_qs, a_qs = reglas_periodo.pendientes(seleccionado, scope)
+            if scope is not None:
+                t_qs = t_qs.exclude(channel=TubeEntry.Channel.LETTERS)
             missing_tasks = Task.alive.filter(goal__period=seleccionado, goal__deleted_at__isnull=True,
                                               tube_entry__isnull=True).exclude(status="Completada")
             if scope is not None:
@@ -217,7 +213,7 @@ class PeriodCloseView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             "tubos": tubos,
             "atenciones": atenciones,
             "can_manage": self._can_manage(),
-            "is_all_scope": _scope_delegation_ids(self.request) is None,
+            "is_all_scope": scope is None,
         })
         return context
 

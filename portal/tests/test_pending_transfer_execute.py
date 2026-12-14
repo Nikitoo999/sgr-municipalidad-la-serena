@@ -112,23 +112,14 @@ class PendingTransferExecuteViewTests(TestCase):
         self.t_origen.refresh_from_db()
         self.assertEqual(self.t_origen.status, "Pendiente")
         self.assertEqual(self.t_origen.goal, self.meta_cerrada_d1)
-        # Nueva tarea creada en meta destino
-        nueva = Task.objects.filter(
-            goal=self.meta_destino_d1, title="Tarea Única para Traspasar Delegado",
-            deleted_at__isnull=True,
-        ).exclude(pk=self.t_origen.pk)
-        self.assertTrue(nueva.exists())
-        nueva = nueva.first()
-        self.assertEqual(nueva.status, "Pendiente")
-        self.assertEqual(nueva.assigned_to, self.ana)
-        # due_date ajustado al final del período destino (2026-10-15 está ANTES del inicio
-        # del período destino 2026-11-01, así que se usa period_end = 2026-12-31)
-        self.assertEqual(nueva.due_date, date(2026, 12, 31))
-        tube = TubeEntry.objects.get(source_task=nueva)
+        self.assertEqual(Task.objects.count(), 1)
+        tube = TubeEntry.objects.get(source_task=self.t_origen)
         self.assertEqual(tube.delegation, self.d1)
         self.assertEqual(tube.responsible, self.ana)
-        self.assertEqual(tube.due_date, nueva.due_date)
+        self.assertEqual(tube.due_date, date(2026, 10, 15))
         self.assertEqual(tube.status, TubeEntry.Status.PENDING)
+        self.assertEqual(tube.carried_to_period, self.periodo_en_curso_d1)
+        self.assertTrue(tube.priority)
 
     # --- permisos -------------------------------------------------------
     def test_traspaso_sin_permiso_edit_es_403(self):

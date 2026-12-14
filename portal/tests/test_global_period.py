@@ -140,35 +140,36 @@ class GlobalPeriodTests(TestCase):
                 )
                 self.assertContains(response, "Atenciones y tubos abiertos")
 
-    def test_current_empty_only_shows_overdue_open_records_from_previous_period(self):
-        Task.objects.create(goal=self.goal, title="Plazo futuro", due_date=date(2026, 10, 31))
+    def test_open_records_from_previous_periods_stay_visible_with_current_work(self):
+        future_task = Task.objects.create(goal=self.goal, title="Plazo futuro", due_date=date(2026, 10, 31))
         Task.objects.create(
             goal=self.goal, title="Tarea completada", due_date=date(2026, 9, 30), status="Completada",
         )
-        for delegation, requested, due, status in (
-            (self.delegation, date(2026, 6, 29), date(2026, 6, 30), "received"),
-            (self.delegation, date(2026, 9, 29), date(2026, 9, 30), "done"),
-            (self.delegation, date(2026, 9, 29), date(2026, 10, 30), "pending"),
-            (self.other_delegation, date(2026, 9, 29), date(2026, 9, 30), "pending"),
-        ):
-            TubeEntry.objects.create(
-                delegation=delegation, title="Solicitud excluida", requester="Vecina",
+        def tube(delegation, requested, due, status):
+            return TubeEntry.objects.create(
+                delegation=delegation, title="Solicitud de prueba", requester="Vecina",
                 request_date=requested, due_date=due, status=status,
             )
+
+        oldest = tube(self.delegation, date(2026, 6, 29), date(2026, 6, 30), "received")
+        tube(self.delegation, date(2026, 9, 29), date(2026, 9, 30), "done")
+        future = tube(self.delegation, date(2026, 9, 29), date(2026, 10, 30), "pending")
+        tube(self.other_delegation, date(2026, 9, 29), date(2026, 9, 30), "pending")
+
         self.client.post(reverse("switch_delegation"), {"delegation": self.delegation.pk})
         self.select(self.current)
-        self.assertEqual(self.client.get(reverse("tasks")).context["tareas"], [self.late_task])
-        tubes = self.client.get(reverse("tubes"), {"vista": "planilla"})
-        self.assertEqual(list(tubes.context["pagina"]), [self.late_tube])
-        self.assertEqual(self.client.get(reverse("home")).context["kpis"]["tubos_activos"], 1)
+        self.assertEqual(self.client.get(reverse("tasks")).context["tareas"], [self.late_task, future_task])
+        params = {"vista": "planilla", "delegacion": self.delegation.pk}
+        self.assertEqual(list(self.client.get(reverse("tubes"), params).context["pagina"]),
+                         [oldest, self.late_tube, future])
+        self.assertEqual(self.client.get(reverse("home")).context["kpis"]["tubos_activos"], 0)
 
-        own = TubeEntry.objects.create(
-            delegation=self.delegation, title="Solicitud propia", requester="Vecina",
-            request_date=self.current.start_date,
-        )
-        self.assertEqual(self.client.get(reverse("tasks")).context["tareas"], [])
-        tubes = self.client.get(reverse("tubes"), {"vista": "planilla"})
-        self.assertEqual(list(tubes.context["pagina"]), [own])
+        own = tube(self.delegation, self.current.start_date, None, "received")
+        self.assertEqual(self.client.get(reverse("tasks")).context["tareas"], [self.late_task, future_task])
+        records = list(self.client.get(reverse("tubes"), params).context["pagina"])
+        self.assertEqual(records[:2], [oldest, self.late_tube])
+        self.assertCountEqual(records[2:], [own, future])
+        self.assertEqual(self.client.get(reverse("home")).context["kpis"]["tubos_activos"], 1)
 
     def test_old_empty_keeps_selector_and_shows_no_records(self):
         self.select(self.old)

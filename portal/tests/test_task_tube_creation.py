@@ -60,10 +60,8 @@ class TaskTubeCreationTests(TestCase):
         self.assertNotContains(self.client.get(reverse("tubes")), card_title, html=True)
 
         self.client.post(reverse("switch_period"), {"period": self.future.pk})
-        self.client.post(reverse("switch_delegation"), {"delegation": self.delegation.pk})
-        self.assertContains(self.client.get(reverse("tubes")), card_title, html=True)
-        self.client.post(reverse("switch_delegation"), {"delegation": self.other_delegation.pk})
-        self.assertNotContains(self.client.get(reverse("tubes")), card_title, html=True)
+        self.assertContains(self.client.get(reverse("tubes"), {"delegacion": self.delegation.pk}), card_title, html=True)
+        self.assertNotContains(self.client.get(reverse("tubes"), {"delegacion": self.other_delegation.pk}), card_title, html=True)
 
     def test_delegado_crea_y_asigna_compromiso_desde_la_agenda(self):
         self.client.force_login(self.delegate.user)

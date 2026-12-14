@@ -1,4 +1,4 @@
-"""Tubos de trabajo: delegación, Antena y Cartas, con estados y código de verificación (3.6).
+"""Tubo de trabajo por delegación y gestión privada de cartas.
 
 Unidad 3 (formato Card / modelo Canvas): la vista por defecto es un tablero de
 cuatro columnas (Ingresados, Pendientes, En proceso, Realizados) con cuatro
@@ -23,7 +23,7 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count, Exists, F, OuterRef, Q, Case, IntegerField, Value, When
 from operaciones.models import Task, Activity, Evidence
 from django.db import transaction
@@ -36,11 +36,13 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from operaciones import rules
+from operaciones.periodos import tubos_visibles_en
 from operaciones.models import Employee, RecordComment, TubeEntry, TubeStatusChange
-from sgr_core.models import CommunityOrganization, Delegation
+from operaciones.tareas_tubos import asignar_seguimiento_en_tubo
+from sgr_core.models import CommunityOrganization, Delegation, InstitutionalGoal
 
 from . import access
-from .period_context import operational_records, transfer_history
+from .period_context import active_period, operational_records, transfer_history
 from .access import ModulePermissionMixin
 from .audit import audit
 from .modal import ModalFormMixin
@@ -77,42 +79,39 @@ VISTAS = ("tablero", "planilla")
 MOTIVO_MIN = 5
 
 
+def tube_delegations(user):
+    return [
+        delegation for delegation in access.allowed_delegations(user)
+        if delegation.status == "Activa" and delegation.deleted_at is None
+    ]
+
+
+def selected_tube_delegation(request, delegations):
+    value = request.GET.get("delegacion", "")
+    if not value:
+        return ""
+    if value not in {str(delegation.pk) for delegation in delegations}:
+        raise PermissionDenied
+    return value
+
+
 def tubos_del_alcance(request):
-    """Solicitudes visibles según rol y delegación activa."""
-    role = access.get_role(request.user)
-    active = access.get_active_delegation(request)
-    qs = TubeEntry.alive.filter(
+    return TubeEntry.alive.filter(
         source_task__deleted_at__isnull=True,
-        channel=TubeEntry.Channel.DELEGATION,
+        delegation_id__in=[d.pk for d in tube_delegations(request.user)],
+    ).exclude(channel=TubeEntry.Channel.LETTERS).filter(
+        Q(source_task__isnull=True) | Q(source_task__goal__delegation_id=F("delegation_id")),
     )
-    if role is None or active is None:
-        return qs.none()
-    if active != access.ALL_DELEGATIONS:
-        qs = qs.filter(delegation_id=active.pk)
-    if role.scope == "own_records":
-        qs = qs.filter(
-            Q(responsible__user_id=request.user.pk)
-            | Q(source_task__assigned_to__user_id=request.user.pk)
-        )
-    return qs
-
-
-def can_access_letters_tube(request):
-    role = access.get_role(request.user)
-    return bool(role and (role.is_virtual or role.code == "ROL02"))
 
 
 def letters_tubos_del_alcance(request):
-    if not can_access_letters_tube(request):
+    if not access.can_access_letters(request.user):
         return TubeEntry.alive.none()
-    role = access.get_role(request.user)
-    active = access.get_active_delegation(request)
-    qs = TubeEntry.alive.filter(channel=TubeEntry.Channel.LETTERS)
-    if role is None or active is None:
-        return qs.none()
-    if active != access.ALL_DELEGATIONS:
-        qs = qs.filter(delegation_id=active.pk)
-    return qs
+    return TubeEntry.alive.filter(
+        channel=TubeEntry.Channel.LETTERS,
+        source_task__deleted_at__isnull=True,
+        delegation_id__in=[d.pk for d in tube_delegations(request.user)],
+    )
 
 
 def tube_scope_for_request(request, entry_id):
@@ -205,13 +204,20 @@ class LetterTubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView
     action = "view"
 
     def dispatch(self, request, *args, **kwargs):
-        if not can_access_letters_tube(request):
+        if not access.can_access_letters(request.user):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        delegations = tube_delegations(self.request.user)
+        selected = selected_tube_delegation(self.request, delegations)
         qs = letters_tubos_del_alcance(self.request)
+        period = active_period(self.request)
+        if period:
+            qs = qs.filter(tubos_visibles_en(period))
+        if selected:
+            qs = qs.filter(delegation_id=selected)
         estado = self.request.GET.get("estado", "")
         if estado in dict(TubeEntry.Status.choices):
             qs = qs.filter(status=estado)
@@ -229,6 +235,7 @@ class LetterTubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView
             "delegation",
             "responsible__user",
             "organization",
+            "source_task__goal__period",
             "intake_period",
             "carried_to_period",
         ).annotate(
@@ -250,7 +257,10 @@ class LetterTubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView
             "estados": TubeEntry.Status.choices,
             "q": busca,
             "hoy": hoy,
-            "letter_delegations": access.allowed_delegations(self.request.user),
+            "letter_delegations": delegations,
+            "filter_delegations": delegations,
+            "selected_delegation": selected,
+            "querystring": urlencode({"q": busca, "estado": estado, "delegacion": selected}),
             "letter_responsibles": Employee.objects.filter(
                 deleted_at__isnull=True,
                 user__is_active=True,
@@ -265,13 +275,12 @@ class LetterTubeCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
     action = "create"
 
     def dispatch(self, request, *args, **kwargs):
-        if not can_access_letters_tube(request):
+        if not access.can_access_letters(request.user):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
 
     def post(self, request):
         data = request.POST.copy()
-        data["channel"] = TubeEntry.Channel.LETTERS
         data["origin"] = TubeEntry.Origin.EXTERNAL
         form = TubeEntryForm(data, request.FILES, delegations=access.allowed_delegations(request.user))
         if form.is_valid():
@@ -302,19 +311,18 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         info = access.get_access(self.request)
-        canal = self.request.GET.get("canal", "")
+        filter_delegations = tube_delegations(self.request.user)
+        selected = selected_tube_delegation(self.request, filter_delegations)
         estado = self.request.GET.get("estado", "")
         prio = self.request.GET.get("prio", "")
         vista = self.request.GET.get("vista", "")
         if vista not in VISTAS:
             vista = VISTAS[0]
 
-        context["transfer_history"] = transfer_history(self.request, "tubes")
+        context["transfer_history"] = transfer_history(self.request, "tubes", delegation_id=selected)
         base = operational_records(self.request)["tubes"]
-        if canal in TubeEntry.Channel.values:
-            base = base.filter(channel=canal)
-        else:
-            canal = ""
+        if selected:
+            base = base.filter(delegation_id=selected)
         if prio == "1":
             base = base.filter(priority=True)
         else:
@@ -335,7 +343,8 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         live = Q(source_task__activities__deleted_at__isnull=True)
         approved = live & Q(source_task__activities__evidences__is_validated=True,
                             source_task__activities__evidences__deleted_at__isnull=True)
-        qs = qs.select_related("delegation", "responsible__user", "organization").annotate(
+        qs = qs.select_related("delegation", "responsible__user", "organization", "intake_period",
+                               "source_task__goal__period").annotate(
             total_activities=Count("source_task__activities", filter=live, distinct=True),
             approved_activities=Count("source_task__activities", filter=approved, distinct=True),
             _overdue=Case(
@@ -373,13 +382,13 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         active = access.get_active_delegation(self.request)
         delegaciones, responsables = [], []
         if info.can("achievements", "create"):
-            delegaciones = access.allowed_delegations(self.request.user)
+            delegaciones = filter_delegations
             responsables = Employee.objects.filter(
                 deleted_at__isnull=True, user__is_active=True,
                 delegation_id__in=[d.pk for d in delegaciones],
             ).select_related("user", "delegation").order_by("delegation__name", "user__first_name")
 
-        filtros = {k: v for k, v in (("canal", canal), ("estado", estado), ("prio", prio)) if v}
+        filtros = {k: v for k, v in (("delegacion", selected), ("estado", estado), ("prio", prio)) if v}
         context.update({
             "active_module": "achievements",
             "module_label": MODULE_LABELS["achievements"],
@@ -390,10 +399,10 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             "sin_registros": not conteo or (estado and not conteo.get(estado)),
             "no_aplica": conteo.get(TubeEntry.Status.NOT_APPLICABLE, 0),
             "pagina": pagina,
-            "canal": canal,
+            "selected_delegation": selected,
+            "filter_delegations": filter_delegations,
             "estado": estado,
             "prio": prio,
-            "canales": TubeEntry.Channel.choices,
             "estados": TubeEntry.Status.choices,
             "estados_editables": ESTADOS_EDITABLES,
             "resumen": resumen,
@@ -419,7 +428,7 @@ class TubeEntryForm(forms.ModelForm):
     class Meta:
         model = TubeEntry
         fields = [
-            "delegation", "channel", "title", "origin", "requester", "territory", "responsible",
+            "delegation", "title", "origin", "requester", "territory", "responsible",
             "request_date", "due_date", "support_area", "notes", "letter_number", "contact_phone",
             "organization",
         ]
@@ -506,11 +515,8 @@ class TubeCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
     action = "create"
 
     def post(self, request):
-        form = TubeEntryForm(request.POST, delegations=access.allowed_delegations(request.user))
+        form = TubeEntryForm(request.POST, delegations=tube_delegations(request.user))
         if form.is_valid():
-            if form.cleaned_data["channel"] == TubeEntry.Channel.LETTERS:
-                messages.error(request, "Las cartas se gestionan exclusivamente en el Tubo de cartas.")
-                return _volver(request)
             from operaciones.calculos import periodo_vigente
 
             with transaction.atomic():
@@ -536,13 +542,6 @@ class TubeCreateView(LoginRequiredMixin, ModulePermissionMixin, View):
         return _volver(request)
 
 
-def reviewable_tubes(request):
-    return tubos_del_alcance(request).filter(
-        Q(source_task__isnull=True)
-        | Q(source_task__goal__delegation_id=F("delegation_id"))
-    )
-
-
 def locked_tube(queryset, pk):
     entry = get_object_or_404(queryset, pk=pk)
     if entry.source_task_id:
@@ -553,6 +552,55 @@ def locked_tube(queryset, pk):
 def task_activities(task_id):
     approved = Evidence.alive.filter(activity_id=OuterRef("pk"), is_validated=True)
     return Activity.alive.filter(task_id=task_id).annotate(approved=Exists(approved)).order_by("pk")
+
+
+class TubeFollowUpForm(forms.Form):
+    title = forms.CharField(label="Título de la tarea", max_length=100)
+    description = forms.CharField(label="Instrucciones para el funcionario", required=False,
+                                  widget=forms.Textarea(attrs={"rows": 2}))
+    goal = forms.ModelChoiceField(label="Meta trimestral", queryset=InstitutionalGoal.alive.none())
+    assigned_to = forms.ModelChoiceField(label="Funcionario", queryset=Employee.alive.none())
+    due_date = forms.DateField(label="Fecha de compromiso", widget=forms.DateInput(attrs={"type": "date"}))
+
+    def __init__(self, *args, entry, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["goal"].queryset = InstitutionalGoal.alive.filter(
+            delegation_id=entry.delegation_id, period__deleted_at__isnull=True, period__status="En curso",
+        ).select_related("period").order_by("period__start_date", "name")
+        self.fields["assigned_to"].queryset = Employee.alive.filter(
+            delegation_id=entry.delegation_id, user__is_active=True,
+        ).select_related("user").order_by("user__first_name", "user__last_name")
+        self.fields["assigned_to"].initial = entry.responsible_id
+        self.fields["due_date"].initial = entry.due_date
+        for field in self.fields.values():
+            field.widget.attrs["class"] = "in"
+
+    def clean_due_date(self):
+        due = self.cleaned_data["due_date"]
+        if due < timezone.localdate():
+            raise ValidationError("El plazo de la nueva tarea debe ser desde hoy.")
+        return due
+
+
+class TubeFollowUpView(LoginRequiredMixin, ModulePermissionMixin, View):
+    module = "achievements"
+    action = "edit"
+
+    @transaction.atomic
+    def post(self, request, entry_id):
+        if not access.can_assign_tasks(request):
+            raise PermissionDenied
+        entry = locked_tube(tube_scope_for_request(request, entry_id), entry_id)
+        if entry.source_task_id or entry.status not in ABIERTOS:
+            messages.error(request, "La gestión ya tiene seguimiento o está cerrada.")
+            return redirect("tube_detail", entry_id=entry.pk)
+        form = TubeFollowUpForm(request.POST, entry=entry)
+        if not form.is_valid():
+            messages.error(request, _errores(form))
+            return redirect("tube_detail", entry_id=entry.pk)
+        task = asignar_seguimiento_en_tubo(entry, Task(status="Pendiente", **form.cleaned_data), request.user)
+        messages.success(request, f"Tarea {task.code} asignada a {task.assigned_to.full_name}.")
+        return redirect("tube_detail", entry_id=entry.pk)
 
 
 class TubeDetailView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, TemplateView):
@@ -570,6 +618,7 @@ class TubeDetailView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, 
         entrada = get_object_or_404(
             tube_scope_for_request(self.request, self.kwargs["entry_id"]).select_related(
                 "delegation", "responsible__user", "organization", "carried_to_period",
+                "intake_period", "source_task__goal__period", "source_task__assigned_to",
             ),
             pk=self.kwargs["entry_id"],
         )
@@ -579,7 +628,17 @@ class TubeDetailView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, 
         responsables = Employee.objects.filter(
             deleted_at__isnull=True, user__is_active=True, delegation_id=entrada.delegation_id,
         ).select_related("user").order_by("user__first_name", "user__last_name")
-        activities = list(task_activities(entrada.source_task_id).prefetch_related("evidences")) if entrada.source_task_id else []
+        employee = getattr(self.request.user, "employee", None)
+        can_see_activities = (
+            info.role.scope != "own_records"
+            or (entrada.source_task and employee and entrada.source_task.assigned_to_id == employee.pk)
+        )
+        activities = list(task_activities(entrada.source_task_id).prefetch_related("evidences")) if (
+            entrada.source_task_id and can_see_activities
+        ) else []
+        if (not entrada.source_task_id and entrada.status in ABIERTOS
+                and info.can("achievements", "edit") and access.can_assign_tasks(self.request)):
+            context["follow_up_form"] = TubeFollowUpForm(entry=entrada)
         context.update({
             "activities": activities, "approved_count": sum(activity.approved for activity in activities),
             "can_review": access.can_review_activities(self.request.user),

@@ -20,7 +20,10 @@ from operaciones.calculos import (
     resumen_equipo, semaforo,
 )
 from operaciones.metas import con_asignaciones, matrices_del_periodo
+from django.db.models import Q
+
 from operaciones.models import TubeEntry
+from operaciones.periodos import tubos_del_periodo
 from operaciones.resultados_metas import cierre_de_metas
 
 from . import access
@@ -122,6 +125,19 @@ def ritmo_del_periodo(request, periodo, hoy=None, *, comparar=False):
     }
 
 
+def tubos_kpi(request, periodo):
+    tubos = operational_records(request)["tubes"]
+    if periodo is not None:
+        tubos = tubos.filter(tubos_del_periodo(periodo))
+    delegation = access.get_active_delegation(request)
+    if delegation not in (None, access.ALL_DELEGATIONS):
+        tubos = tubos.filter(delegation=delegation)
+    info = access.get_access(request)
+    if info.role and info.role.scope == "own_records":
+        tubos = tubos.filter(Q(responsible__user=request.user) | Q(source_task__assigned_to__user=request.user))
+    return tubos
+
+
 def kpis(request, periodo):
     """Cifras del panel: atenciones, tubos activos, prioritarios."""
     from operaciones.periodos import ATENCION_ABIERTA, TUBO_ABIERTO
@@ -136,7 +152,7 @@ def kpis(request, periodo):
         datos["pendientes"] += atenciones.filter(status__in=ATENCION_ABIERTA).count()
         datos["prioritarios"] += atenciones.filter(priority=True, status__in=ATENCION_ABIERTA).count()
     if info.can("achievements", "view"):
-        tubos = records["tubes"]
+        tubos = tubos_kpi(request, periodo)
         datos["tubos_activos"] = tubos.filter(status__in=TUBO_ABIERTO).count()
         datos["pendientes"] += datos["tubos_activos"]
         datos["prioritarios"] += tubos.filter(priority=True, status__in=TUBO_ABIERTO).count()
@@ -233,9 +249,11 @@ def barras_items(ritmo):
 
 
 def estado_tubos(request):
+    from .period_context import active_period
+
     if not access.get_access(request).can("achievements", "view"):
         return []
-    conteo = Counter(operational_records(request)["tubes"].values_list("status", flat=True))
+    conteo = Counter(tubos_kpi(request, active_period(request)).values_list("status", flat=True))
     if not conteo:
         return []
     total = sum(conteo.values())

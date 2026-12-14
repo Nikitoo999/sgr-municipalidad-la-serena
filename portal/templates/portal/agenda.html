@@ -23,7 +23,7 @@
     <button class="btn primary" type="submit">Crear compromiso</button>
 </form>
 </section>
-{% elif can_create %}
+{% elif can_assign %}
 <div class="state"><p>Para crear compromisos se requiere una meta de período abierto y un funcionario activo en la delegación.</p></div>
 {% endif %}
 
@@ -54,11 +54,12 @@
 <section class="card" style="margin-bottom:16px">
 <h2>
     {{ tarea.code }} · {{ tarea.title }}
+    {% if tarea.is_overdue %}<span class="badge b-bad">Atrasada</span>{% endif %}
     {% if tarea.tube_entry.priority %}<span class="badge b-prio">Prioritaria</span>{% endif %}
     <span class="badge {% if tarea.status == 'Completada' %}b-ok{% elif tarea.status == 'En Progreso' %}b-info{% else %}b-warn{% endif %}">{{ tarea.status }}</span>
 </h2>
 <p class="meta">
-    Meta: {{ tarea.goal.name }} · Plazo: {{ tarea.due_date|date:"d/m/Y" }}
+    Meta: {{ tarea.goal.name }} · Período de origen: {{ tarea.tube_entry.origin_period.name|default:tarea.goal.period.name }} · Plazo: {{ tarea.due_date|date:"d/m/Y" }}
     · Responsable: {% if tarea.assigned_to %}{{ tarea.assigned_to.full_name }}{% else %}Sin responsable{% endif %}
 </p>
 {% if tarea.description %}<p>{{ tarea.description }}</p>{% endif %}
@@ -197,7 +198,7 @@
 </section>
 {% endfor %}
 {% endif %}
-{% if review_tasks %}<section class="card"><h2>Revisión de actividades de todas las delegaciones</h2><ul>
+{% if review_tasks %}<section class="card"><h2>Revisión de actividades de delegaciones autorizadas</h2><ul>
 {% for entry in review_tasks %}<li><a href="{% url 'tube_detail' entry.pk %}">{{ entry.delegation.code }} · {{ entry.title }}</a></li>{% endfor %}
 </ul></section>{% endif %}
 {% include "portal/transfer_history.html" %}

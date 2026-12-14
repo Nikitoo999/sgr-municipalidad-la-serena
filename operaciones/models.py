@@ -810,6 +810,21 @@ class TubeEntry(BaseModel):
         return f"TUB-{self.pk:05d}" if self.pk else ""
 
     @property
+    def origin_period(self):
+        if self.intake_period_id:
+            return self.intake_period
+        if self.source_task_id:
+            return self.source_task.goal.period
+        return None
+
+    @property
+    def origin_period_label(self):
+        from .periodos import nombre_trimestre
+
+        period = self.origin_period
+        return period.name if period else nombre_trimestre(self.request_date)
+
+    @property
     def has_contact(self):
         """¿Tiene nombre y teléfono del solicitante? Sin ellos no suma puntaje."""
         return bool((self.requester or "").strip() and (self.contact_phone or "").strip())

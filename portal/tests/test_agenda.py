@@ -281,6 +281,7 @@ class AgendaTests(TestCase):
             self.assertContains(self.client.get(reverse("tube_detail", args=[entrada.pk])), "2 de 3 aprobadas")
             enviar("tube_close", entrada.pk)
             comprobar_resultados(origen, 2, 1)
+            self.login("superadmin")
             self.client.post(reverse("period_close"), {"periodo": origen.pk, "confirmar": "1"})
             self.assertEqual(PeriodTransfer.objects.filter(origin=origen, destination=destino, tube=entrada).count(), 1)
             entrada.refresh_from_db()
