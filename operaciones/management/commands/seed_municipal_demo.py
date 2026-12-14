@@ -1,13 +1,14 @@
 """Carga reproducible de datos municipales ficticios para demostración local."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 from io import BytesIO
+from pathlib import Path
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.core.management.base import BaseCommand
-from django.db import transaction
+from django.core.management.base import BaseCommand, CommandError
+from django.db import connection, transaction
 from django.utils import timezone
 from PIL import Image, ImageDraw
 
@@ -22,8 +23,10 @@ from operaciones.models import (
     ReviewStatus,
     Task,
     TubeEntry,
+    TubeStatusChange,
 )
-from operaciones.tareas_tubos import derivar_atencion_en_tubo, guardar_tarea_en_tubo
+from operaciones.periodos import TUBO_ABIERTO, fechas_trimestre, nombre_trimestre
+from operaciones.tareas_tubos import asignar_seguimiento_en_tubo, derivar_atencion_en_tubo, guardar_tarea_en_tubo
 from sgr_core.models import (
     AttentionSubtype,
     AttentionType,
@@ -41,12 +44,6 @@ from sgr_core.roles import ensure_base_roles
 
 
 DEMO_PASSWORD = "Demo2026!"
-TRIMESTRE_MESES = (
-    "Ene-Mar",
-    "Abr-Jun",
-    "Jul-Sep",
-    "Oct-Dic",
-)
 FIRST_NAMES = (
     "Valeria", "Andres", "Camila", "Matias", "Fernanda", "Sebastian",
     "Constanza", "Diego", "Antonia", "Felipe", "Josefa", "Nicolas",
@@ -73,26 +70,14 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        database = str(connection.settings_dict["NAME"])
+        in_memory = database == ":memory:" or (database.startswith("file:") and "mode=memory" in database)
+        if connection.vendor != "sqlite" or not (in_memory or ".demo" in Path(database).parts):
+            raise CommandError("Usa una base SQLite de demostración dentro de .demo.")
         today = timezone.localdate()
         ensure_base_roles(Role, RolePermission)
-        quarter = (today.month - 1) // 3 + 1
-        previous_index = 1 if quarter > 1 else 4
-        previous_year = today.year if quarter > 1 else today.year - 1
-        previous_month = (previous_index - 1) * 3 + 1
-        previous_start = date(previous_year, previous_month, 1)
-        previous_end = date(previous_year, previous_month + 2, 1)
-        previous_end = (previous_end + timedelta(days=31)).replace(day=1) - timedelta(days=1)
-
-        current_start = date(today.year, (quarter - 1) * 3 + 1, 1)
-        current_end = date(today.year, current_start.month + 2, 1)
-        current_end = (current_end + timedelta(days=31)).replace(day=1) - timedelta(days=1)
-
-        next_index = quarter + 1 if quarter < 4 else 1
-        next_year = today.year if quarter < 4 else today.year + 1
-        next_month = (next_index - 1) * 3 + 1
-        next_start = date(next_year, next_month, 1)
-        next_end = date(next_year, next_month + 2, 1)
-        next_end = (next_end + timedelta(days=31)).replace(day=1) - timedelta(days=1)
+        current_start, current_end, _ = fechas_trimestre(today)
+        days = (current_start - timedelta(days=1), today, current_end + timedelta(days=1))
 
         delegation_specs = (
             ("Avenida del Mar", "DEL02"),
@@ -116,12 +101,9 @@ class Command(BaseCommand):
         )
 
         periods = []
-        specs = (
-            (f"Trimestre {TRIMESTRE_MESES[previous_index - 1]} {previous_year}", previous_start, previous_end, previous_index, "Cerrado"),
-            (f"Trimestre {TRIMESTRE_MESES[quarter - 1]} {today.year}", current_start, current_end, quarter, "En curso"),
-            (f"Trimestre {TRIMESTRE_MESES[next_index - 1]} {next_year}", next_start, next_end, next_index, "En curso"),
-        )
-        for name, start, end, q, status in specs:
+        for day, status in zip(days, ("Cerrado", "En curso", "En curso")):
+            start, end, q = fechas_trimestre(day)
+            name = nombre_trimestre(start)
             period, _ = Period.objects.get_or_create(
                 name=name,
                 defaults={
@@ -204,7 +186,7 @@ class Command(BaseCommand):
                 employee.position = position
             employee.save(update_fields=["delegation", "role", "position", "updated_at"])
             if role.code == "ROL02":
-                employee.authorized_delegations.set([delegation])
+                employee.authorized_delegations.add(delegation, delegations[(i + 1) % len(delegations)])
 
         employees = list(
             Employee.objects.filter(user__username__startswith="municipal_demo_", deleted_at__isnull=True)
@@ -212,6 +194,11 @@ class Command(BaseCommand):
             .order_by("pk")
         )
 
+        staff_by_delegation = {
+            delegation.pk: [employee for employee in employees
+                            if employee.delegation_id == delegation.pk and employee.role.code == "ROL04"]
+            for delegation in delegations
+        }
         current_period = periods[1]
         for employee in employees:
             if employee.position_id is None:
@@ -305,13 +292,14 @@ class Command(BaseCommand):
                 organizations.append(org)
                 organization_index += 1
 
-        attention_type_by_index = types
-        created_attentions = []
+        derivable_attentions = []
         for i in range(250):
             neighbor = neighbors[i % len(neighbors)]
             delegation = delegations[i % len(delegations)]
             subtype = subtypes[i % len(subtypes)]
-            employee = employees[i % len(employees)]
+            staff = staff_by_delegation[delegation.pk]
+            batch = i // len(delegations)
+            employee = staff[batch % len(staff)]
             status_values = (
                 Attention.AttentionStatus.RECEIVED,
                 Attention.AttentionStatus.IN_PROGRESS,
@@ -325,74 +313,138 @@ class Command(BaseCommand):
                 defaults={
                     "attention_type": subtype.attention_type,
                     "responsible": employee.user,
-                    "status": status_values[i % len(status_values)],
+                    "status": status_values[(batch + i) % len(status_values)],
                     "organization": organizations[i % len(organizations)] if i % 5 == 0 else None,
-                    "intake_period": periods[i % 3],
+                    "intake_period": periods[1 if batch % 5 else 0],
                     "requires_visit": i % 4 == 0,
                 },
             )
-            if created:
-                created_attentions.append(attention)
-            elif attention.status in (
+            if (not created and attention.status in (Attention.AttentionStatus.RECEIVED, Attention.AttentionStatus.IN_PROGRESS)
+                    and attention.intake_period_id == current_period.pk
+                    and getattr(getattr(attention.responsible, "employee", None), "delegation_id", None) != delegation.pk):
+                attention.responsible = employee.user
+                attention.save(update_fields=["responsible", "updated_at"])
+                TubeEntry.alive.filter(source_attention=attention, source_task__isnull=True).update(responsible=employee)
+            if i < 60 and attention.status in (
                 Attention.AttentionStatus.RECEIVED,
                 Attention.AttentionStatus.IN_PROGRESS,
             ):
-                created_attentions.append(attention)
+                derivable_attentions.append(attention)
 
-        for i, attention in enumerate(created_attentions[:60]):
+        derived = []
+        for attention in derivable_attentions:
             if attention.status not in (
                 Attention.AttentionStatus.RESOLVED,
                 Attention.AttentionStatus.UNRESOLVED,
             ):
-                derivar_atencion_en_tubo(attention)
+                entry, _ = derivar_atencion_en_tubo(attention)
+                derived.append(entry)
 
-        items = list(ProjectItem.objects.filter(deleted_at__isnull=True, status="Activo").order_by("pk"))
-        goals = list(InstitutionalGoal.objects.filter(
-            deleted_at__isnull=True,
-            period=periods[1],
-        ).select_related("delegation").order_by("pk"))
-        if not goals:
-            goals = list(InstitutionalGoal.objects.filter(deleted_at__isnull=True).select_related("delegation").order_by("pk"))
-        if not goals:
-            raise RuntimeError("No se pudo preparar una meta sintética.")
+        # Casos de entrada y cierre por delegación, con el respaldo usado por el tubo.
+        for delegation in delegations:
+            samples = [entry for entry in derived if entry.delegation_id == delegation.pk
+                       and entry.intake_period_id == current_period.pk]
+            if len(samples) >= 2:
+                received, done = samples[:2]
+                if not received.history.exclude(kind="created").exists() and received.status != TubeEntry.Status.DONE:
+                    received.status = TubeEntry.Status.RECEIVED
+                    received.save(update_fields=["status", "updated_at"])
+                if not done.history.exclude(kind="created").exists() and done.status != TubeEntry.Status.DONE:
+                    done.proof_image = synthetic_image(f"cierre-{delegation.code}.png", f"Cierre en {delegation.name}")
+                    done.status = TubeEntry.Status.DONE
+                    done.completed_at = timezone.now()
+                    done.save(update_fields=["proof_image", "status", "completed_at", "updated_at"])
 
+        goals = {
+            (goal.period_id, goal.delegation_id): goal
+            for goal in InstitutionalGoal.alive.filter(name__startswith="Gestión municipal DEMO")
+        }
         task_count = 120
         tasks = []
         for i in range(task_count):
-            period = periods[i % len(periods)]
             delegation = delegations[i % len(delegations)]
-            goal = next((g for g in goals if g.delegation_id == delegation.pk), goals[i % len(goals)])
-            employee = next((e for e in employees if e.delegation_id == delegation.pk), employees[i % len(employees)])
+            batch = i // len(delegations)
+            period = periods[0 if batch % 5 == 0 else 2 if batch % 5 >= 3 else 1]
+            goal = goals[period.pk, delegation.pk]
+            staff = staff_by_delegation[delegation.pk]
+            employee = staff[batch % len(staff)]
             due = max(period.start_date, min(period.end_date, today + timedelta(days=(i % 21) - 12)))
-            status = ("Pendiente", "En Progreso", "Completada")[i % 3]
-            task, _ = Task.objects.get_or_create(
+            status = ("Pendiente", "En Progreso", "Completada")[batch % 3]
+            if period == periods[0]:
+                status = "Pendiente"
+            task, created = Task.objects.get_or_create(
                 title=f"Compromiso municipal DEMO {i + 1:03d}",
-                goal=goal,
                 defaults={
+                    "goal": goal,
                     "description": "Actividad territorial ficticia asignada para demostración.",
                     "due_date": due,
                     "status": status,
                     "assigned_to": employee,
                 },
             )
-            if task.assigned_to_id != employee.pk:
+            # Corrige el seed anterior, que asignaba cada tarea al primer coordinador.
+            if (not created and task.goal.period.status != "Cerrado"
+                    and (not task.assigned_to_id or getattr(task.assigned_to.role, "code", None) == "ROL02")
+                    and not task.reassignments.exists()):
                 task.assigned_to = employee
-                task.save(update_fields=["assigned_to", "updated_at"])
+                update = ["assigned_to", "updated_at"]
+                if not task.activities.filter(evidences__is_validated=True).exists():
+                    task.goal = goal
+                    task.due_date = due
+                    task.status = status
+                    update += ["goal", "due_date", "status"]
+                task.save(update_fields=update)
+                TubeEntry.alive.filter(source_task=task).update(
+                    responsible=employee, due_date=task.due_date,
+                )
+            # El seed anterior fijó la misma meta para tareas con plazo en enero.
+            # Corrige la programación ficticia sin mover las aprobaciones ya contabilizadas.
+            if (task.goal.period_id == current_period.pk and current_period.status != "Cerrado"
+                    and task.due_date >= periods[2].start_date
+                    and not task.reassignments.exists()
+                    and not TubeEntry.alive.filter(source_task=task, carried_to_period__isnull=False).exists()):
+                task.goal = goals[periods[2].pk, delegation.pk]
+                task.save(update_fields=["goal", "updated_at"])
+            if (period == periods[2] and task.goal.period_id == current_period.pk
+                    and current_period.status != "Cerrado" and task.status != "Completada"
+                    and not task.reassignments.exists()
+                    and not task.activities.filter(evidences__is_validated=True).exists()
+                    and not TubeStatusChange.objects.filter(entry__source_task=task).exclude(
+                        kind=TubeStatusChange.Kind.CREATED,
+                    ).exists()):
+                task.goal = goal
+                task.due_date = due
+                task.save(update_fields=["goal", "due_date", "updated_at"])
+                TubeEntry.alive.filter(source_task=task).update(due_date=due)
             tasks.append(task)
-            if i < 100:
-                guardar_tarea_en_tubo(task)
+            guardar_tarea_en_tubo(task)
+
+        position_items = {}
+        for assignment in PositionItemGoal.objects.filter(period=current_period).select_related("item"):
+            if assignment.item.code != "MTX06":
+                position_items.setdefault(assignment.position_id, []).append(assignment.item)
 
         activities = []
         for i in range(150):
             task = tasks[i % task_count]
+            items = position_items.get(task.assigned_to.position_id, [])
+            item = items[(i // len(delegations)) % len(items)] if items else None
             activity, _ = Activity.objects.get_or_create(
                 task=task,
                 name=f"Actividad de demostración {i + 1:03d}",
                 defaults={
                     "execution_date": today - timedelta(days=i % 30),
-                    "item": items[i % len(items)] if items else None,
+                    "item": item,
+                    "contact_name": f"Vecino de prueba {i + 1:03d}",
+                    "contact_phone": f"+569900{i:05d}",
                 },
             )
+            if (task.goal.period.status != "Cerrado" and activity.name.startswith("Actividad de demostración")
+                    and activity.item_id not in {entry.pk for entry in items}):
+                activity.item = item
+                activity.contact_name = activity.contact_name or f"Vecino de prueba {i + 1:03d}"
+                activity.contact_phone = activity.contact_phone or f"+569900{i:05d}"
+                activity.save(update_fields=["item", "contact_name", "contact_phone", "updated_at"])
             activities.append(activity)
 
         coordinators = [
@@ -400,13 +452,17 @@ class Command(BaseCommand):
             if employee.role_id and employee.role.code == "ROL02"
         ]
         for i, activity in enumerate(activities):
-            evidence, created = Evidence.objects.get_or_create(
-                activity=activity,
-                submitted_by=activity.task.assigned_to,
-                defaults={
-                    "is_validated": i % 5 < 2,
-                },
-            )
+            evidence = Evidence.alive.filter(activity=activity).order_by("pk").first()
+            created = evidence is None
+            if created:
+                evidence = Evidence.objects.create(activity=activity, submitted_by=activity.task.assigned_to)
+            elif (activity.task.goal.period.status != "Cerrado" and evidence.submitted_by_id
+                  and getattr(evidence.submitted_by.role, "code", None) == "ROL02"):
+                evidence.submitted_by = activity.task.assigned_to
+                evidence.save(update_fields=["submitted_by", "updated_at"])
+                if evidence.is_validated:
+                    activity.credited_employee = evidence.submitted_by
+                    activity.save(update_fields=["credited_employee", "updated_at"])
             if created:
                 evidence.file = synthetic_image(
                     f"demostracion-{i + 1:03d}.png",
@@ -447,7 +503,8 @@ class Command(BaseCommand):
         for i in range(40):
             kind = "Reclamo" if i < 15 else "Felicitación"
             delegation = delegations[i % len(delegations)]
-            employee = employees[i % len(employees)]
+            staff = staff_by_delegation[delegation.pk]
+            employee = staff[(i // len(delegations)) % len(staff)]
             letter, _ = TubeEntry.objects.get_or_create(
                 title=f"{kind} municipal DEMO {i + 1:02d}",
                 channel=TubeEntry.Channel.LETTERS,
@@ -465,10 +522,39 @@ class Command(BaseCommand):
                     ),
                     "letter_number": kind,
                     "notes": "Carta sintética de demostración.",
-                    "intake_period": periods[i % len(periods)],
+                    "intake_period": current_period,
                 },
             )
+            if letter.status != TubeEntry.Status.DONE and not letter.source_task_id:
+                if not letter.responsible_id or letter.responsible.delegation_id != delegation.pk:
+                    letter.responsible = employee
+                if (letter.intake_period_id and letter.intake_period.start_date > letter.request_date
+                        and current_period.start_date <= letter.request_date <= current_period.end_date):
+                    letter.intake_period = current_period
+                letter.save(update_fields=["responsible", "intake_period", "updated_at"])
             letters.append(letter)
+
+        sample_tube = next((entry for entry in derived if entry.intake_period_id == current_period.pk
+                            and entry.status in TUBO_ABIERTO and not entry.source_task_id), None)
+        sample_letter = next((entry for entry in letters if entry.delegation_id == delegations[0].pk
+                              and entry.intake_period.start_date <= current_period.end_date
+                              and entry.status in TUBO_ABIERTO and not entry.source_task_id), None)
+        for entry, title in (
+            (sample_tube, "Confirmar solución territorial DEMO"),
+            (sample_letter, "Confirmar entrega de respuesta DEMO"),
+        ):
+            if entry and not Task.objects.filter(title=title).exists():
+                employee = staff_by_delegation[entry.delegation_id][0]
+                task = asignar_seguimiento_en_tubo(entry, Task(
+                    goal=goals[current_period.pk, entry.delegation_id], title=title, assigned_to=employee,
+                    due_date=min(today + timedelta(days=2), current_period.end_date),
+                    description="Confirmar la entrega y registrar el resultado de la gestión.",
+                ), superuser)
+                items = position_items.get(employee.position_id, [])
+                Activity.objects.create(
+                    task=task, name="Verificar resultado con el equipo", execution_date=today,
+                    item=items[0] if items else None,
+                )
 
         for i in range(15):
             employee = employees[i % len(employees)]
@@ -498,5 +584,5 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             "Datos municipales ficticios cargados: "
             "35 funcionarios, 150 vecinos, 60 organizaciones, 250 atenciones, "
-            "120 tareas, 40 cartas y 150 evidencias sintéticas."
+            "120 compromisos base, seguimientos, 40 cartas y 150 evidencias sintéticas."
         ))
