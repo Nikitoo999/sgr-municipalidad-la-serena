@@ -1,6 +1,8 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
+from django.shortcuts import redirect
+from django.templatetags.static import static as static_url
 from django.urls import include, path
 from django.urls import re_path
 from portal.media_views import protected_evidence_media
@@ -13,7 +15,13 @@ handler403 = "portal.error_views.error_403"
 handler404 = "portal.error_views.error_404"
 handler500 = "portal.error_views.error_500"
 
+
+def favicon(request):
+    return redirect(static_url("portal/img/logo_muni.png"))
+
+
 urlpatterns = [
+    path('favicon.ico', favicon, name='favicon'),
     path('admin/', admin.site.urls),
     path('', include('portal.urls')),
 ]
