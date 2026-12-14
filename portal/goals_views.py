@@ -2,6 +2,7 @@
 from decimal import Decimal
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import PermissionDenied
 from django.db.models import OuterRef, Prefetch, Q, Subquery
 from django.views.generic import TemplateView
 
@@ -18,7 +19,7 @@ from .access import ModulePermissionMixin
 from .modules import MODULE_ICONS, MODULE_LABELS
 
 
-def funcionarios_del_alcance(request, period=None, *, comparar=False):
+def funcionarios_del_alcance(request, period=None, *, comparar=False, delegation=None):
     """Funcionarios con cargo, dentro del alcance del usuario y la delegación activa."""
     role = access.get_role(request.user)
     active = access.get_active_delegation(request)
@@ -31,6 +32,8 @@ def funcionarios_del_alcance(request, period=None, *, comparar=False):
     delegation_ids = None if active == access.ALL_DELEGATIONS else [active.pk]
     if comparar and role.scope in ("all", "authorized"):
         delegation_ids = None if role.scope == "all" else [d.pk for d in access.allowed_delegations(request.user)]
+    if delegation is not None:
+        delegation_ids = [delegation.pk]
     if period and role.scope == "own_records":
         delegation_ids = None
     if snapshot:
@@ -69,6 +72,8 @@ def _goal_row(employee, period, total_habiles, matrices, snapshot):
         ]
         delegation, position = record.delegation.name, record.position_name
         libres, asignado = result["libres"], result["asignado"]
+        evaluable = True
+        asignable = False
     else:
         factor = factor_ajuste(employee, period)
         goals = metas_del_funcionario(employee, period, matrices=matrices)
@@ -82,6 +87,13 @@ def _goal_row(employee, period, total_habiles, matrices, snapshot):
         position = assignment.position.name if assignment else employee.position_label
         libres = len(dias_libres(employee, period))
         asignado = assignment is not None
+        position_config = assignment.position if assignment else employee.position
+        evaluable = bool(position_config and position_config.is_evaluated)
+        asignable = bool(
+            not asignado and items and evaluable and position_config.status == "Activo"
+            and position_config.deleted_at is None and employee.delegation.status == "Activa"
+            and employee.delegation.deleted_at is None
+        )
     suma = sum((item["peso"] for item in items), Decimal("0"))
     for item in items:
         if item["es_tubo"]:
@@ -90,7 +102,7 @@ def _goal_row(employee, period, total_habiles, matrices, snapshot):
     return {
         "empleado": employee, "delegacion": delegation, "cargo": position, "libres": libres,
         "total_habiles": total_habiles, "items": items, "suma": suma, "suma_ok": suma == 100,
-        "asignacion": asignado,
+        "asignacion": asignado, "evaluable": evaluable, "asignable": asignable,
     }
 
 
@@ -104,13 +116,29 @@ class GoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         info = access.get_access(self.request)
         periodos = available_periods()
         periodo = active_period(self.request)
+        delegations = access.allowed_delegations(self.request.user)
+        choice = self.request.GET.get("delegacion")
+        if choice is None:
+            active = access.get_active_delegation(self.request)
+            selected = next((d for d in delegations if d == active), None)
+        elif choice == "todas" and info.role.scope in ("all", "authorized"):
+            selected = None
+        else:
+            selected = next((d for d in delegations if str(d.pk) == choice), None)
+            if selected is None:
+                raise PermissionDenied
 
+        goals = scoped_goals(self.request).filter(period=periodo).select_related("delegation", "period")
+        if selected:
+            goals = goals.filter(delegation=selected)
         filas = []
         if periodo:
             snapshot = cierre_de_metas(periodo)
             metas = None if snapshot else matrices_del_periodo(periodo)
             total_habiles = len(dias_habiles(periodo.start_date, periodo.end_date))
-            employees = funcionarios_del_alcance(self.request, periodo)
+            employees = funcionarios_del_alcance(
+                self.request, periodo, comparar=selected is None, delegation=selected,
+            )
             if not snapshot:
                 employees = con_asignaciones(employees, periodo)
             filas = [_goal_row(emp, periodo, total_habiles, metas, snapshot) for emp in employees]
@@ -123,8 +151,12 @@ class GoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             "periodo": periodo,
             "filas": filas,
             "can_create_goal": info.can("goals", "create") and info.role.scope != "own_records",
-            "can_assign_goal": can_assign_goals(self.request),
-            "institutional_goals": scoped_goals(self.request).filter(period=periodo).select_related("delegation").order_by("name") if periodo else [],
-            "sin_registros": not any(fila["items"] for fila in filas),
+            "can_assign_goal": bool(periodo and periodo.status == "En curso" and can_assign_goals(self.request)),
+            "can_edit_goal": info.can("goals", "edit"),
+            "can_disable_goal": info.can("goals", "delete"),
+            "institutional_goals": goals.order_by("name", "pk"),
+            "filter_delegations": delegations if info.role.scope in ("all", "authorized") else [],
+            "selected_delegation": selected,
+            "show_institutional_goals": info.role.scope != "own_records",
         })
         return context

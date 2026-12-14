@@ -1,94 +1,148 @@
 {% extends 'portal/base.html' %}
-{% load static sgr_icons %}
+{% load static %}
 {% block title %}{{ module_label }}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'portal/css/crud.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'portal/css/goals.css' %}">
 {% endblock %}
 {% block content %}
 <nav class="crumbs" aria-label="Ruta">Gestión municipal / {{ module_label }}</nav>
-<div class="titlebar"><h1>{{ module_label }}</h1>
-  {% if can_assign_goal %}<a class="btn soft" href="{% url 'goal_assignment' %}">Asignar metas</a>{% endif %}
-</div>
+<div class="titlebar"><h1>{{ module_label }}</h1></div>
 
-<section class="card toolbar" aria-label="Filtro de trimestre">
-<form method="get" role="search">
+{% if periodos %}
+<section class="card toolbar goals-toolbar" aria-label="Filtros de metas">
+  <form id="toolbarForm" method="get" role="search">
     <div class="statebox">
-    <label for="periodo">Trimestre</label>
-    <select class="in" id="periodo" name="periodo">
+      <label for="periodo">Período</label>
+      <select class="in" id="periodo" name="periodo">
         {% for p in periodos %}
-        <option value="{{ p.pk }}"{% if periodo and p.pk == periodo.pk %} selected{% endif %}>{{ p.name }}</option>
+        <option value="{{ p.pk }}"{% if p == periodo %} selected{% endif %}>{{ p.name }}</option>
         {% endfor %}
-    </select>
+      </select>
     </div>
-    <button class="btn primary" type="submit">Ver metas</button>
-</form>
-</section>
-
-{% if institutional_goals or can_create_goal %}
-<section class="card" aria-labelledby="institutionalTitle">
-  <div class="titlebar"><h2 id="institutionalTitle">Plan institucional</h2>
-    {% if can_create_goal %}<a class="btn primary" href="{% url 'institutional_goal_create' %}">Nueva meta</a>{% endif %}
-  </div>
-  <ul>
-    {% for goal in institutional_goals %}
-    <li><a href="{% url 'institutional_goal_detail' goal.pk %}">{{ goal.name }}</a> · {{ goal.delegation.name }}{% if goal.deleted_at %} · Desactivada{% endif %}</li>
-    {% empty %}<li>Sin metas institucionales en este período.</li>{% endfor %}
-  </ul>
-</section>
-{% endif %}
-
-{% if not periodo %}
-<div class="state">
-<div class="ic">{% sgr_icon module_icon 24 %}</div>
-<h2>Sin trimestres registrados</h2>
-<p>Primero hay que crear un período de medición para asignar metas.</p>
-</div>
-{% elif sin_registros %}
-<div class="state">
-<div class="ic">{% sgr_icon module_icon 24 %}</div>
-<h2>Sin registros</h2>
-</div>
-{% else %}
-{% for fila in filas %}
-<section class="card" style="margin-bottom:16px">
-<h2>{{ fila.empleado.full_name }}</h2>
-<p class="meta">
-    {{ fila.cargo }} · {{ fila.delegacion }}
-    · {{ fila.total_habiles }} días hábiles, {{ fila.libres }} libre{{ fila.libres|pluralize }}
-    {% if fila.asignacion %}· Matriz asignada{% endif %}
-</p>
-{% if fila.items %}
-<div class="tablewrap">
-    <table>
-    <caption class="sr">Metas de {{ fila.empleado.full_name }} en {{ periodo.name }}</caption>
-    <thead>
-        <tr>
-        <th scope="col">Ítem</th>
-        <th scope="col">Ponderador (%)</th>
-        <th scope="col">Meta del trimestre</th>
-        <th scope="col">Meta ajustada</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% for item in fila.items %}
-        <tr>
-        <td>{{ item.nombre }}</td>
-        <td>{{ item.peso }}</td>
-        <td>{{ item.meta }}</td>
-        <td>{{ item.ajustada }}</td>
-        </tr>
+    {% if filter_delegations|length > 1 %}
+    <div class="statebox">
+      <label for="goalDelegation">Delegación</label>
+      <select class="in" name="delegacion" id="goalDelegation">
+        <option value="todas">Todas las delegaciones autorizadas</option>
+        {% for delegation in filter_delegations %}
+        <option value="{{ delegation.pk }}"{% if delegation == selected_delegation %} selected{% endif %}>{{ delegation.name }}</option>
         {% endfor %}
-    </tbody>
-    </table>
-</div>
-<p class="meta">
-    Ponderadores:
-    <span class="badge {% if fila.suma_ok %}b-ok{% else %}b-warn{% endif %}">suman {{ fila.suma }}%</span>
-</p>
-{% else %}
-<p class="meta">Este cargo no tiene metas cargadas para {{ periodo.name }}.</p>
-{% endif %}
+      </select>
+    </div>
+    {% endif %}
+    <button class="btn soft" type="submit">Filtrar</button>
+  </form>
 </section>
-{% endfor %}
 {% endif %}
+
+{% if show_institutional_goals %}
+<section class="goals-section" aria-labelledby="institutionalTitle">
+  <div class="titlebar">
+    <h2 id="institutionalTitle">Plan institucional</h2>
+    {% if can_create_goal %}
+    <a class="btn primary" href="{% url 'institutional_goal_create' %}{% if selected_delegation %}?delegacion={{ selected_delegation.pk }}{% endif %}"
+       data-sgr-modal data-modal-follow data-modal-title="Nueva meta institucional">+ Nueva meta</a>
+    {% endif %}
+  </div>
+  {% if institutional_goals %}
+  <div class="goal-cards">
+    {% for goal in institutional_goals %}
+    <article class="card goal-card">
+      <div class="goal-card-heading">
+        <h3>{{ goal.name }}</h3>
+        {% if goal.deleted_at %}<span class="badge b-off">Desactivada</span>
+        {% elif goal.period.status == 'Cerrado' %}<span class="badge b-off">Período cerrado</span>
+        {% else %}<span class="badge b-ok">Activa</span>{% endif %}
+      </div>
+      <dl class="goal-card-meta">
+        <div><dt>Delegación</dt><dd>{{ goal.delegation.name }}</dd></div>
+        <div><dt>Período</dt><dd>{{ goal.period.name }}</dd></div>
+      </dl>
+      <div class="goal-actions">
+        <a class="btn soft btn-sm" href="{% url 'institutional_goal_detail' goal.pk %}">Ver detalle</a>
+        {% if not goal.deleted_at and goal.period.status == 'En curso' %}
+          {% if can_edit_goal %}
+          <a class="btn ghost btn-sm" href="{% url 'institutional_goal_edit' goal.pk %}" data-sgr-modal data-modal-title="Editar meta institucional">Editar</a>
+          {% endif %}
+          {% if can_disable_goal %}
+          <form method="post" action="{% url 'institutional_goal_disable' goal.pk %}">
+            {% csrf_token %}
+            <button class="btn ghost btn-sm" type="submit">Desactivar</button>
+          </form>
+          {% endif %}
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% elif periodo %}
+  <p class="card meta">Sin metas institucionales para los filtros seleccionados.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="goals-section" aria-labelledby="employeeGoalsTitle">
+  <div class="titlebar">
+    <h2 id="employeeGoalsTitle">Metas por funcionario</h2>
+    {% if can_assign_goal %}
+    <a class="btn soft" href="{% url 'goal_assignment' %}{% if selected_delegation %}?delegacion={{ selected_delegation.pk }}{% endif %}"
+       data-sgr-modal data-modal-follow data-modal-title="Asignar metas por cargo">Asignar metas</a>
+    {% endif %}
+  </div>
+  {% if filas %}
+  <div class="card employee-goals">
+    {% for fila in filas %}
+    <details class="employee-goal">
+      <summary>
+        <span class="employee-goal-name">
+          <strong>{{ fila.empleado.full_name }}</strong>
+          <span class="meta">{{ fila.cargo }} · {{ fila.delegacion }}</span>
+        </span>
+        {% if not fila.evaluable %}<span class="badge b-off">No evaluable</span>
+        {% elif fila.asignacion %}<span class="badge b-ok">Matriz asignada</span>
+        {% elif fila.items %}<span class="badge b-info">Matriz del cargo</span>
+        {% else %}<span class="badge b-warn">Sin metas asignadas</span>{% endif %}
+        <span class="employee-goal-chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="employee-goal-body">
+        {% if not fila.evaluable %}
+        <p class="meta">El cargo está excluido de la evaluación por matriz.</p>
+        {% endif %}
+        {% if fila.items %}
+        <p class="meta">{{ fila.total_habiles }} días hábiles, {{ fila.libres }} libre{{ fila.libres|pluralize }}</p>
+        <div class="tablewrap">
+          <table>
+            <caption class="sr">Metas de {{ fila.empleado.full_name }} en {{ periodo.name }}</caption>
+            <thead><tr>
+              <th scope="col">Ítem</th><th scope="col">Ponderador (%)</th>
+              <th scope="col">Meta del trimestre</th><th scope="col">Meta ajustada</th>
+            </tr></thead>
+            <tbody>
+              {% for item in fila.items %}
+              <tr><td>{{ item.nombre }}</td><td>{{ item.peso }}</td><td>{{ item.meta }}</td><td>{{ item.ajustada }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="goal-actions">
+          <p class="meta">Ponderadores <span class="badge {% if fila.suma_ok %}b-ok{% else %}b-warn{% endif %}">suman {{ fila.suma }}%</span></p>
+          {% if can_assign_goal and fila.asignable %}
+          <a class="btn soft btn-sm" href="{% url 'goal_assignment' %}?funcionario={{ fila.empleado.pk }}"
+             data-sgr-modal data-modal-follow data-modal-title="Asignar metas a {{ fila.empleado.full_name }}">Asignar matriz</a>
+          {% endif %}
+        </div>
+        {% elif fila.evaluable %}
+        <p class="meta">Este cargo no tiene metas cargadas para {{ periodo.name }}.</p>
+        {% endif %}
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+  {% elif periodo %}
+  <div class="state"><h3>Sin registros</h3><p>El período y la delegación seleccionados no tienen funcionarios en el listado.</p></div>
+  {% else %}
+  <div class="state"><h3>Sin trimestres registrados</h3><p>Primero hay que crear un período de medición para asignar metas.</p></div>
+  {% endif %}
+</section>
 {% endblock %}

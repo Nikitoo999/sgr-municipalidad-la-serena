@@ -102,6 +102,54 @@ class MetasDashboardTests(TestCase):
         self.assertContains(self.client.get(detail), "Desactivada")
         self.assertTrue(goal.measurement_items.filter(pk=item.pk).exists())
 
+    def test_filtro_delegacion_aplica_a_tarjetas_y_funcionarios(self):
+        other_goal = InstitutionalGoal.objects.create(
+            name="Plan de La Pampa", period=self.period, delegation=self.d2,
+        )
+        self.client.force_login(self.coord.user)
+        url = reverse("goals")
+        page = self.client.get(url, {"periodo": self.period.pk, "delegacion": self.d2.pk})
+        self.assertEqual(list(page.context["institutional_goals"]), [other_goal])
+        self.assertEqual([row["empleado"] for row in page.context["filas"]], [self.ines])
+        self.assertNotContains(page, "Plan de trabajo territorial")
+        self.assertNotContains(page, "+ Nueva meta")
+        self.assertEqual(self.client.get(url, {"delegacion": self.d3.pk}).status_code, 403)
+        all_page = self.client.get(url, {"periodo": self.period.pk, "delegacion": "todas"})
+        self.assertCountEqual(list(all_page.context["institutional_goals"]), [self.goal, other_goal])
+        self.assertNotContains(all_page, "Emma Rural")
+
+    def test_estado_de_funcionarios_y_modal_de_asignacion(self):
+        self.delegado.position = Position.objects.create(code="CAR01", name="Delegado", is_evaluated=False)
+        self.delegado.save(update_fields=["position"])
+        self.ines.position = Position.objects.create(code="CAR99", name="Cargo sin matriz")
+        self.ines.save(update_fields=["position"])
+        self.client.force_login(self.admin)
+        page = self.client.get(reverse("goals"), {"periodo": self.period.pk})
+        for status in ("No evaluable", "Sin metas asignadas", "Matriz del cargo"):
+            self.assertContains(page, status)
+        url = reverse("goal_assignment") + f"?modal=1&funcionario={self.ana.pk}"
+        assignment = self.client.get(url)
+        self.assertEqual(assignment.headers["X-Frame-Options"], "SAMEORIGIN")
+        self.assertEqual(assignment.context["form"]["employee"].value(), self.ana.pk)
+        assigned = self.client.post(url, {
+            "period": self.period.pk, "position": self.position.pk, "delegation": self.d1.pk, "employee": self.ana.pk,
+        })
+        self.assertTemplateUsed(assigned, "portal/modal_done.html")
+        self.assertEqual(EmployeeGoalAssignment.objects.get().employee, self.ana)
+
+    def test_modal_de_creacion_conserva_errores_y_actualiza_el_listado(self):
+        self.client.force_login(self.admin)
+        url = reverse("institutional_goal_create") + f"?modal=1&delegacion={self.d1.pk}"
+        form = self.client.get(url)
+        self.assertEqual(form.context["form"]["delegation"].value(), self.d1.pk)
+        invalid = self.client.post(url, self._goal_data(**{"items-0-target_value": "0"}))
+        self.assertContains(invalid, 'data-has-errors="1"', status_code=400)
+        self.assertEqual(invalid.context["form"]["name"].value(), "Meta de cobertura")
+        saved = self.client.post(url, self._goal_data())
+        self.assertTemplateUsed(saved, "portal/modal_done.html")
+        self.assertContains(saved, f"/metas-institucionales/?periodo={self.period.pk}")
+        self.assertTrue(InstitutionalGoal.alive.filter(name="Meta de cobertura").exists())
+
     def test_meta_con_tareas_y_meta_cerrada_conservan_sus_datos(self):
         self.client.force_login(self.admin)
         disable = reverse("institutional_goal_disable", args=[self.goal.pk])

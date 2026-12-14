@@ -13,6 +13,7 @@ from sgr_core.models import Delegation, Period, Position
 
 from . import access
 from .audit import audit
+from .modal import ModalFormMixin, is_modal
 from .period_context import active_period
 
 
@@ -39,6 +40,9 @@ class AssignmentForm(forms.Form):
         self.fields["employee"].queryset = empleados_asignables().filter(
             delegation__in=self.fields["delegation"].queryset,
         ).select_related("user", "delegation").order_by("user__first_name", "user__last_name", "pk")
+        for name, field in self.fields.items():
+            if name != "bulk":
+                field.widget.attrs.setdefault("class", "in")
 
     def clean(self):
         data = super().clean()
@@ -50,7 +54,7 @@ class AssignmentForm(forms.Form):
         return data
 
 
-class GoalAssignmentView(LoginRequiredMixin, access.ModulePermissionMixin, FormView):
+class GoalAssignmentView(ModalFormMixin, LoginRequiredMixin, access.ModulePermissionMixin, FormView):
     template_name = "portal/goal_assignment.html"
     form_class = AssignmentForm
     module = "goals"
@@ -62,7 +66,18 @@ class GoalAssignmentView(LoginRequiredMixin, access.ModulePermissionMixin, FormV
         return {**super().get_form_kwargs(), "request": self.request}
 
     def get_initial(self):
-        return {"period": active_period(self.request), "delegation": getattr(access.get_active_delegation(self.request), "pk", None)}
+        delegations = access.allowed_delegations(self.request.user)
+        key = self.request.GET.get("delegacion")
+        delegation = next((d for d in delegations if str(d.pk) == key), access.get_active_delegation(self.request))
+        initial = {"period": active_period(self.request), "delegation": getattr(delegation, "pk", None)}
+        employee_id = self.request.GET.get("funcionario", "")
+        if employee_id.isascii() and employee_id.isdigit() and len(employee_id) <= 18:
+            employee = empleados_asignables().filter(
+                pk=employee_id, delegation__in=delegations,
+            ).only("delegation_id", "position_id").first()
+            if employee:
+                initial.update(employee=employee.pk, position=employee.position_id, delegation=employee.delegation_id)
+        return initial
 
     def get_context_data(self, **kwargs):
         return super().get_context_data(active_module="goals", **kwargs)
@@ -81,4 +96,7 @@ class GoalAssignmentView(LoginRequiredMixin, access.ModulePermissionMixin, FormV
         audit(self.request, "edit", module="goals", object_repr=f"{delegation.name} · {position.name}",
               detail=f"Período {period.name}. Funcionarios asignados: {created}. Ya asignados: {unchanged}.")
         messages.success(self.request, f"Funcionarios asignados: {created}. Ya asignados: {unchanged}.")
-        return redirect(f"{reverse('goals')}?periodo={period.pk}")
+        destination = f"{reverse('goals')}?periodo={period.pk}"
+        if is_modal(self.request):
+            destination += f"&delegacion={delegation.pk}"
+        return redirect(destination)

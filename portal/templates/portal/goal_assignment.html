@@ -1,14 +1,24 @@
 {% extends 'portal/base.html' %}
 {% load static %}
 {% block title %}Asignar metas{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'portal/css/crud.css' %}">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'portal/css/crud.css' %}?v=3">{% endblock %}
 {% block content %}
 <nav class="crumbs" aria-label="Ruta"><a href="{% url 'goals' %}">Metas institucionales</a></nav>
-<h1>Asignar metas por cargo</h1>
-<form method="post" class="card goal-form">
+<div class="titlebar"><h1>Asignar metas por cargo</h1></div>
+<form method="post" class="card fgrid" id="crudForm"{% if form.errors %} data-has-errors="1"{% endif %}>
   {% csrf_token %}
-  <p>La asignación fija los ítems, metas y ponderadores vigentes del cargo para el período.</p>
-  {{ form.as_p }}
-  <button type="submit" class="btn primary">Asignar metas</button>
+  <p class="meta">La asignación fija los ítems, metas y ponderadores vigentes del cargo para el período.</p>
+  {% for error in form.non_field_errors %}<p class="err" role="alert">{{ error }}</p>{% endfor %}
+  <div class="grid">
+    {% include 'portal/crud/_field.html' with field=form.period %}
+    {% include 'portal/crud/_field.html' with field=form.delegation %}
+    {% include 'portal/crud/_field.html' with field=form.position %}
+    {% include 'portal/crud/_field.html' with field=form.employee %}
+    <label class="checkrow full">{{ form.bulk }}<span>{{ form.bulk.label }}</span></label>
+  </div>
+  <div class="formfoot">
+    <a class="btn ghost" href="{% url 'goals' %}" id="cancelBtn">Cancelar</a>
+    <button type="submit" class="btn primary">Asignar metas</button>
+  </div>
 </form>
 {% endblock %}

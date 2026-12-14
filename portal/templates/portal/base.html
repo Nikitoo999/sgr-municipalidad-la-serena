@@ -101,7 +101,7 @@
           {% include "portal/nav_module.html" with goal_group=True %}
         {% endfor %}
         {% if sgr_can_assign_goals %}
-        <a href="{% url 'goal_assignment' %}"{% if request.resolver_match.url_name == 'goal_assignment' %} aria-current="page"{% endif %}>{% sgr_icon 'users' 16 %}<span>Asignar metas</span></a>
+        <a href="{% url 'goal_assignment' %}" data-sgr-modal data-modal-follow data-modal-title="Asignar metas por cargo"{% if request.resolver_match.url_name == 'goal_assignment' %} aria-current="page"{% endif %}>{% sgr_icon 'users' 16 %}<span>Asignar metas</span></a>
         {% endif %}
       </details>
       {% endif %}
@@ -326,7 +326,7 @@
 {% endif %}
 {% if not sgr_embed %}<script src="{% static 'portal/js/navigation.js' %}"></script>{% endif %}
 <script src="{% static 'portal/js/sgr.js' %}?v=9"></script>
-<script src="{% static 'portal/js/modal.js' %}?v=2"></script>
+<script src="{% static 'portal/js/modal.js' %}?v=3"></script>
 <script src="{% static 'portal/js/profile_photo.js' %}?v=1"></script>
 {% block scripts %}{% endblock %}
 </body>
