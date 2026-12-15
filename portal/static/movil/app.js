@@ -5,13 +5,26 @@ const TOKEN_KEY = "sgr_movil_token";
 const PAGE_SIZE = 20;
 const MAX_UPLOAD_BYTES = 1.8 * 1024 * 1024;
 
+function tokenGuardado() {
+  try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
+}
+
+function guardarToken(token) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch { /* La sesión sigue disponible en esta página. */ }
+}
+
 const estado = {
-  token: localStorage.getItem(TOKEN_KEY),
+  token: tokenGuardado(),
   user: null,
   compromisos: [],
   offset: 0,
   hasMore: false,
-  cargando: false,
+  consulta: null,
+  periodo: "",
+  detalleConsulta: null,
   detalle: null,
   evidenciaEntryId: null,
   evidenciaArchivo: null,
@@ -34,8 +47,10 @@ function apiHeaders(includeJson = true) {
 }
 
 async function fetchApi(path, options = {}, includeJson = true) {
+  const token = estado.token;
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
+    cache: "no-store",
     credentials: "omit",
     headers: {
       ...apiHeaders(includeJson),
@@ -50,6 +65,7 @@ async function fetchApi(path, options = {}, includeJson = true) {
 
   if (
     response.status === 401
+    && token === estado.token
     && ["token_invalido", "no_autenticado"].includes(data?.code)
   ) {
     limpiarSesion();
@@ -64,7 +80,17 @@ function ir(idPantalla) {
   document.querySelectorAll(".pantalla").forEach((pantalla) => {
     pantalla.classList.toggle("active", pantalla.id === idPantalla);
   });
-  cerrarMenu();
+  const seleccion = {
+    "pantalla-lista": "nav-agenda", "pantalla-avisos": "nav-avisos", "pantalla-perfil": "nav-perfil",
+  }[idPantalla];
+  const nav = document.getElementById("nav-movil");
+  nav.hidden = !seleccion;
+  nav.querySelectorAll("button").forEach(boton => {
+    if (boton.id === seleccion) boton.setAttribute("aria-current", "page");
+    else boton.removeAttribute("aria-current");
+  });
+  document.body.classList.toggle("con-nav-movil", Boolean(seleccion));
+  window.scrollTo(0, 0);
 }
 
 function mostrarToast(texto) {
@@ -180,13 +206,25 @@ function pintarErrores(errors, prefijo) {
 }
 
 function limpiarSesion() {
+  estado.consulta?.abort();
+  estado.consulta = null;
+  estado.detalleConsulta?.abort();
+  estado.detalleConsulta = null;
   liberarImagenesEvidencia();
   estado.token = null;
   estado.user = null;
   estado.compromisos = [];
   estado.offset = 0;
   estado.hasMore = false;
-  localStorage.removeItem(TOKEN_KEY);
+  estado.periodo = "";
+  document.getElementById("input-busca").value = "";
+  document.getElementById("filtro-vencidos").checked = false;
+  document.getElementById("filtro-estado").value = "";
+  document.getElementById("filtro-periodo").disabled = true;
+  document.getElementById("lista-compromisos").replaceChildren();
+  actualizarResumen();
+  sincronizarChips();
+  guardarToken(null);
 }
 
 async function cerrarSesion() {
@@ -210,9 +248,10 @@ async function cerrarSesion() {
 
 function actualizarUsuario() {
   const nombre = estado.user?.full_name || estado.user?.username || "";
-  const rol = estado.user?.role || "";
-  document.getElementById("drawer-usuario").textContent =
-    [nombre, rol].filter(Boolean).join(" · ");
+  document.getElementById("agenda-usuario").textContent =
+    [nombre, estado.user?.delegation].filter(Boolean).join(" · ");
+  document.getElementById("btn-perfil").textContent = nombre.trim().split(/\s+/)
+    .slice(0, 2).map(palabra => palabra[0]).join("").toLocaleUpperCase("es-CL");
 }
 
 async function handleLogin(event) {
@@ -237,14 +276,11 @@ async function handleLogin(event) {
       }),
     });
 
-    if (!response || !data) {
-      return;
-    }
-
+    if (!data) throw new Error("El servidor no respondió como se esperaba.");
     if (response.ok && data.ok) {
       estado.token = data.token;
       estado.user = data.user;
-      localStorage.setItem(TOKEN_KEY, estado.token);
+      guardarToken(estado.token);
       actualizarUsuario();
 
       if (data.debe_cambiar_clave) {
@@ -309,7 +345,7 @@ async function handleCambiarClave(event) {
     if (response.ok && data.ok) {
       if (data.token) {
         estado.token = data.token;
-        localStorage.setItem(TOKEN_KEY, estado.token);
+        guardarToken(estado.token);
       }
       document.getElementById("form-cambiar-clave").reset();
       mostrarToast(data.message || "Contraseña actualizada.");
@@ -343,6 +379,7 @@ function parametrosLista(offset = 0, limit = PAGE_SIZE) {
     limit: String(limit),
     offset: String(offset),
   });
+  if (estado.periodo) params.set("periodo", estado.periodo);
   const estadoFiltro = document.getElementById("filtro-estado").value;
   if (estadoFiltro) {
     params.set("estado", estadoFiltro);
@@ -358,89 +395,72 @@ function parametrosLista(offset = 0, limit = PAGE_SIZE) {
 }
 
 async function cargarCompromisos(reset = true) {
-  if (estado.cargando) {
-    return;
-  }
-
-  if (reset) {
-    estado.compromisos = [];
-    estado.offset = 0;
-    estado.hasMore = false;
-    document.getElementById("lista-compromisos").replaceChildren();
-  }
-
-  estado.cargando = true;
-  const botonCargarMas = document.getElementById("btn-cargar-mas");
-  botonCargarMas.disabled = true;
-  botonCargarMas.textContent = "Cargando...";
+  if (!estado.token || (!reset && estado.consulta)) return;
+  estado.consulta?.abort();
+  const consulta = new AbortController();
+  estado.consulta = consulta;
+  const boton = document.getElementById("btn-cargar-mas");
+  const carga = document.getElementById("lista-cargando");
+  const errorLista = document.getElementById("lista-error");
+  document.getElementById("lista-vacia").hidden = true;
+  errorLista.hidden = true;
+  carga.hidden = !reset;
+  boton.disabled = true;
 
   try {
-    const params = parametrosLista(estado.offset);
-    const { response, data } = await fetchApi(`/agenda/?${params}`);
-    if (!response || !data) {
-      return;
-    }
-
-    if (!response.ok || !data.ok) {
-      throw new Error(data.message || "No fue posible cargar los compromisos.");
+    const params = parametrosLista(reset ? 0 : estado.offset);
+    const { response, data } = await fetchApi(`/agenda/?${params}`, { signal: consulta.signal });
+    if (consulta.signal.aborted || !estado.token) return;
+    if (!response.ok || !data?.ok) {
+      throw new Error(data?.message || "No fue posible consultar los compromisos. Revisa la conexión y reintenta.");
     }
 
     const resultados = Array.isArray(data.results) ? data.results : [];
-    estado.compromisos.push(...resultados);
+    estado.compromisos = reset ? resultados : estado.compromisos.concat(resultados);
     estado.offset = Number(data.offset || 0) + resultados.length;
     estado.hasMore = Boolean(data.has_more);
+    actualizarResumen(data.resumen);
+    const periodo = document.getElementById("filtro-periodo");
+    if (data.periodos?.length) {
+      periodo.replaceChildren(...data.periodos.map(p => new Option(p.name.replace(/^Trimestre /i, ""), p.id)));
+      estado.periodo = data.periodo == null ? "" : String(data.periodo);
+      periodo.value = estado.periodo;
+      periodo.disabled = false;
+    }
     renderCompromisos();
-    await actualizarResumen();
   } catch (error) {
-    mostrarToast(error.message);
+    if (consulta.signal.aborted) return;
+    if (reset) {
+      estado.compromisos = [];
+      estado.hasMore = false;
+      document.getElementById("lista-compromisos").replaceChildren();
+      actualizarResumen();
+    }
+    document.getElementById("lista-error-texto").textContent = error.message;
+    errorLista.hidden = false;
+    document.getElementById("btn-reintentar-lista").onclick = () => cargarCompromisos(reset);
   } finally {
-    estado.cargando = false;
-    botonCargarMas.disabled = false;
-    botonCargarMas.textContent = "Cargar más";
-    botonCargarMas.hidden = !estado.hasMore;
+    if (estado.consulta === consulta) {
+      estado.consulta = null;
+      boton.disabled = false;
+      boton.hidden = !estado.hasMore;
+      carga.hidden = true;
+    }
   }
 }
 
-async function actualizarResumen() {
-  let offset = 0;
-  let total = 0;
-  let abiertos = 0;
-  let vencidos = 0;
-  let porVencer = 0;
-
-  do {
-    const params = parametrosLista(offset, 100);
-    const { response, data } = await fetchApi(`/agenda/?${params}`);
-    if (!response || !data || !response.ok || !data.ok) {
-      throw new Error(data?.message || "No fue posible cargar el resumen.");
-    }
-
-    const resultados = Array.isArray(data.results) ? data.results : [];
-    total = Number(data.total || 0);
-    for (const compromiso of resultados) {
-      if (compromiso.status !== "done" && compromiso.status !== "not_applicable") {
-        abiertos += 1;
-      }
-      if (compromiso.priority) {
-      marcas.append(crearMarca("Prioritaria", "marca-por-vencer"));
-    }
-    if (compromiso.origin_period) {
-      meta.append(crearElemento("span", "", compromiso.origin_period));
-    }
-    if (compromiso.vencida) {
-        vencidos += 1;
-      } else if (compromiso.proxima_a_vencer) {
-        porVencer += 1;
-      }
-    }
-    offset += resultados.length;
-  } while (offset < total && offset > 0);
-
-  document.getElementById("resumen-abiertos").textContent = String(abiertos);
-  document.getElementById("resumen-vencidos").textContent = String(vencidos);
-  document.getElementById("resumen-por-vencer").textContent = String(porVencer);
+function actualizarResumen(resumen) {
+  document.getElementById("resumen-pendientes").textContent = resumen?.pendientes ?? "—";
+  document.getElementById("resumen-en-proceso").textContent = resumen?.en_proceso ?? "—";
+  document.getElementById("resumen-realizados").textContent = resumen?.realizados ?? "—";
 }
 
+function sincronizarChips() {
+  const estadoFiltro = document.getElementById("filtro-estado").value;
+  document.querySelectorAll(".agenda-chips button").forEach(boton => {
+    boton.setAttribute("aria-pressed", String(boton.dataset.estado === estadoFiltro));
+  });
+}
 function crearEtiquetaEstado(compromiso) {
   const etiquetas = {
     received: "Ingresado",
@@ -470,38 +490,50 @@ function formatearFecha(fecha) {
   return new Date(anio, mes - 1, dia).toLocaleDateString("es-CL");
 }
 
+function iconoAgenda(nombre) {
+  return document.getElementById("iconos-agenda").content
+    .querySelector(`[data-icono="${nombre}"] svg`).cloneNode(true);
+}
+
 function renderCompromisos() {
   const lista = document.getElementById("lista-compromisos");
   const fragmento = document.createDocumentFragment();
 
   for (const compromiso of estado.compromisos) {
-    const tarjeta = document.createElement("button");
-    tarjeta.className = "tarjeta-compromiso";
-    tarjeta.type = "button";
-    tarjeta.addEventListener("click", () => verDetalle(compromiso.ruta || compromiso.id));
-
-    const codigo = document.createElement("div");
-    codigo.className = "codigo";
-    codigo.textContent = compromiso.code || "Sin código";
-
-    const titulo = document.createElement("div");
-    titulo.className = "titulo";
-    titulo.textContent = compromiso.title || "Sin título";
-
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    meta.append(crearEtiquetaEstado(compromiso));
-
-    const fecha = document.createElement("span");
-    fecha.textContent = `Compromiso: ${formatearFecha(compromiso.due_date)}`;
-    meta.append(fecha);
-
-    const responsable = document.createElement("span");
-    responsable.textContent = `Responsable: ${compromiso.responsible_name || "Sin asignar"}`;
-    meta.append(responsable);
+    const id = compromiso.ruta || compromiso.id;
+    const tarjeta = crearElemento("article", "tarjeta-compromiso");
+    const abrir = crearElemento("button", "agenda-card-open");
+    abrir.type = "button";
+    abrir.addEventListener("click", () => verDetalle(id));
+    const cabecera = crearElemento("div", "agenda-card-head");
+    cabecera.append(crearElemento("span", "codigo", compromiso.code || "Sin código"),
+      crearEtiquetaEstado(compromiso));
+    const titulo = crearElemento("h2", "titulo", compromiso.title || "Sin título");
+    const meta = crearElemento("div", "meta");
+    if (compromiso.delegation_name) {
+      const delegacion = crearElemento("span", "agenda-card-line");
+      delegacion.append(iconoAgenda("location"), document.createTextNode(`Delegación ${compromiso.delegation_name}`));
+      meta.append(delegacion);
+    }
+    if (compromiso.due_date) {
+      const fecha = crearElemento("span", "agenda-card-line");
+      const textoFecha = new Date(`${compromiso.due_date}T12:00:00`).toLocaleDateString("es-CL", {
+        day: "numeric", month: "short", year: "numeric",
+      });
+      fecha.append(iconoAgenda("calendar"), document.createTextNode(`Vence el ${textoFecha}`));
+      meta.append(fecha);
+    }
+    const periodoOrigen = compromiso.origin_period?.replace(/^Trimestre /i, "");
+    const periodoVisible = document.getElementById("filtro-periodo").selectedOptions[0]?.textContent;
+    if (periodoOrigen && periodoOrigen !== periodoVisible) {
+      meta.append(crearElemento("small", "agenda-card-line", `Origen: ${periodoOrigen}`));
+    }
 
     const marcas = document.createElement("div");
     marcas.className = "marcas";
+    if (compromiso.priority) {
+      marcas.append(crearMarca("Prioritaria", "marca-por-vencer"));
+    }
     if (compromiso.vencida) {
       marcas.append(crearMarca("Vencido", "marca-vencido"));
     }
@@ -509,7 +541,33 @@ function renderCompromisos() {
       marcas.append(crearMarca("Por vencer", "marca-por-vencer"));
     }
 
-    tarjeta.append(codigo, titulo, meta, marcas);
+    abrir.append(cabecera, titulo, meta);
+    if (marcas.childElementCount) abrir.append(marcas);
+    if (!compromiso.puede_registrar_actividad) {
+      const flecha = crearElemento("span", "agenda-card-arrow");
+      flecha.append(iconoAgenda("arrow_right"));
+      abrir.append(flecha);
+    }
+    tarjeta.append(abrir);
+    if (compromiso.puede_registrar_actividad || (compromiso.puede_subir_evidencia && compromiso.tiene_actividades)) {
+      const acciones = crearElemento("div", "agenda-card-actions");
+      if (compromiso.puede_registrar_actividad) {
+        const alta = crearElemento("button", "btn primary", "");
+        alta.type = "button";
+        alta.append(iconoAgenda("plus"), document.createTextNode("Registrar actividad"));
+        alta.addEventListener("click", () => verDetalle(id, "actividad"));
+        acciones.append(alta);
+      }
+      if (compromiso.puede_subir_evidencia && compromiso.tiene_actividades) {
+        const foto = crearElemento("button", "btn agenda-camera");
+        foto.type = "button";
+        foto.setAttribute("aria-label", "Subir evidencia");
+        foto.append(iconoAgenda("camera"));
+        foto.addEventListener("click", () => verDetalle(id, "evidencia"));
+        acciones.append(foto);
+      }
+      tarjeta.append(acciones);
+    }
     fragmento.append(tarjeta);
   }
 
@@ -573,6 +631,55 @@ function liberarImagenesEvidencia() {
   estado.evidenceObjectUrls = [];
 }
 
+function formularioActividad(detalle) {
+  const meta = detalle.alta_actividad;
+  const panel = crearElemento("details", "detalle-item");
+  panel.append(crearElemento("summary", "btn primary block", "Registrar actividad"));
+  const form = crearElemento("form", "alta-actividad");
+  for (const [name,label,type] of [
+    ["name","Nombre de la actividad","text"], ["execution_date","Fecha de ejecución","date"],
+    ["item","Ítem de la matriz","select"], ["contact_name","Nombre del contacto","text"],
+    ["contact_phone","Teléfono","tel"]
+  ]) {
+    const field = crearElemento("label","",label);
+    const input = crearElemento(type==="select"?"select":"input","in");
+    input.name = name;
+    if (type==="select") {
+      input.append(new Option("Sin ítem (otra gestión)", ""));
+      meta.items.forEach(i=>input.append(new Option(i.code+" · "+i.name,i.id)));
+    } else input.type = type;
+    if (type==="date") input.value=meta.fecha;
+    input.required = name==="name" || name==="execution_date";
+    field.append(input);
+    form.append(field);
+  }
+  const error=crearElemento("p","estado-error");
+  error.hidden = true;
+  error.setAttribute("role","alert");
+  const submit=crearElemento("button","btn primary block","Guardar actividad");
+  submit.type="submit";
+  form.append(crearElemento("p","meta","Completa el contacto y teléfono si el indicador los requiere."),error,submit);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled=true;
+    error.hidden = true;
+    try {
+      const {response,data}=await fetchApi("/agenda/tareas/"+meta.task+"/actividades/",{
+        method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(form)))
+      });
+      if(!response?.ok || !data?.ok) throw Error(data?.message || "No se pudo registrar la actividad.");
+      await verDetalle(detalle.ruta || detalle.id);
+    } catch(e) {
+      error.textContent=e.message;
+      error.hidden = false;
+      submit.disabled=false;
+    }
+  };
+  panel.append(form);
+  return panel;
+}
+
 function renderDetalle(detalle) {
   liberarImagenesEvidencia();
   estado.detalle = detalle;
@@ -622,6 +729,7 @@ function renderDetalle(detalle) {
   }
   contenedor.append(resumen);
 
+  if (detalle.alta_actividad) contenedor.append(formularioActividad(detalle));
   const acciones = crearElemento("div", "detalle-acciones");
   if (detalle.puede_subir_evidencia && detalle.actividades?.length) {
     const botonEvidencia = crearElemento("button", "btn primary block", "Subir evidencia");
@@ -724,22 +832,32 @@ function renderDetalle(detalle) {
   }
 }
 
-async function verDetalle(id) {
+async function verDetalle(id, accion) {
+  estado.detalleConsulta?.abort();
+  const consulta = new AbortController();
+  estado.detalleConsulta = consulta;
   const contenedor = document.getElementById("contenido-detalle");
   contenedor.replaceChildren(crearElemento("p", "estado-carga", "Cargando detalle..."));
   ir("pantalla-detalle");
 
   try {
-    const { response, data } = await fetchApi(`/agenda/${id}/`);
-    if (!response || !data) {
-      return;
-    }
-    if (!response.ok || !data.ok) {
-      throw new Error(data.message || "No fue posible cargar el detalle.");
-    }
+    const { response, data } = await fetchApi(`/agenda/${id}/`, { signal: consulta.signal });
+    if (consulta.signal.aborted || !estado.token || !document.getElementById("pantalla-detalle").classList.contains("active")) return;
+    if (!response.ok || !data?.ok) throw new Error(data?.message || "No fue posible cargar el detalle.");
     renderDetalle(data);
+    if (accion === "actividad") {
+      const form = contenedor.querySelector(".alta-actividad");
+      if (form) {
+        form.closest("details").open = true;
+        form.scrollIntoView({ block: "start" });
+      }
+    } else if (accion === "evidencia" && data.puede_subir_evidencia && data.actividades?.length) {
+      await abrirEvidencia(data.ruta || data.id);
+    }
   } catch (error) {
-    contenedor.replaceChildren(crearElemento("p", "estado-error", error.message));
+    if (!consulta.signal.aborted) contenedor.replaceChildren(crearElemento("p", "estado-error", error.message));
+  } finally {
+    if (estado.detalleConsulta === consulta) estado.detalleConsulta = null;
   }
 }
 
@@ -1142,10 +1260,9 @@ async function cargarPerfil() {
 
   try {
     const { response, data } = await fetchApi("/auth/user/");
-    if (!response || !data) {
-      return;
-    }
-    if (!response.ok || !data.ok) {
+    if (!data && estado.token) throw new Error("Respuesta de sesión no disponible.");
+    if (!estado.token) return;
+    if (!response.ok || !data?.ok) {
       throw new Error(data.message || "No fue posible cargar el perfil.");
     }
 
@@ -1171,9 +1288,30 @@ async function cargarPerfil() {
   }
 }
 
-function cerrarMenu() {
-  document.getElementById("drawer-menu").classList.remove("open");
-  document.getElementById("overlay-menu").hidden = true;
+async function cargarAvisos() {
+  ir("pantalla-avisos");
+  const contenedor = document.getElementById("contenido-avisos");
+  contenedor.replaceChildren(crearElemento("p", "estado-carga", "Cargando avisos…"));
+  try {
+    const { response, data } = await fetchApi("/avisos/");
+    if (!estado.token) return;
+    if (!response.ok || !data?.ok) throw new Error(data?.message || "No fue posible cargar los avisos.");
+    const avisos = data.results.map(aviso => {
+      const tarjeta = crearElemento("article", "perfil-card aviso-tarjeta");
+      tarjeta.append(crearElemento("h2", "pantalla-titulo", aviso.title),
+        crearElemento("p", "", aviso.text),
+        crearElemento("time", "detalle-fecha", formatearFechaHora(aviso.created_at)));
+      return tarjeta;
+    });
+    contenedor.replaceChildren(...(avisos.length ? avisos : [crearElemento("p", "estado-vacio", "No tienes avisos.")]));
+  } catch (error) {
+    contenedor.replaceChildren(crearElemento("p", "estado-error", error.message));
+  }
+}
+
+function volverAgenda() {
+  ir("pantalla-lista");
+  cargarCompromisos(true);
 }
 
 async function inicializarSesion() {
@@ -1222,6 +1360,24 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("filtro-estado").addEventListener("change", () => {
+    sincronizarChips();
+    cargarCompromisos(true);
+  });
+  document.querySelectorAll(".agenda-chips button").forEach(boton => {
+    boton.addEventListener("click", () => {
+      document.getElementById("filtro-estado").value = boton.dataset.estado;
+      sincronizarChips();
+      cargarCompromisos(true);
+    });
+  });
+  const opciones = document.getElementById("filtros-adicionales");
+  document.getElementById("btn-filtros").addEventListener("click", event => {
+    opciones.hidden = !opciones.hidden;
+    event.currentTarget.setAttribute("aria-expanded", String(!opciones.hidden));
+  });
+  document.getElementById("filtro-periodo").addEventListener("change", event => {
+    estado.periodo = event.currentTarget.value;
+    actualizarResumen();
     cargarCompromisos(true);
   });
   document.getElementById("filtro-vencidos").addEventListener("change", () => {
@@ -1237,39 +1393,29 @@ document.addEventListener("DOMContentLoaded", () => {
     cargarCompromisos(false);
   });
 
-  document.getElementById("btn-menu").addEventListener("click", () => {
-    const drawer = document.getElementById("drawer-menu");
-    const abierto = drawer.classList.toggle("open");
-    document.getElementById("overlay-menu").hidden = !abierto;
-  });
-  document.getElementById("overlay-menu").addEventListener("click", cerrarMenu);
   document.getElementById("btn-perfil").addEventListener("click", cargarPerfil);
-  document.getElementById("drawer-perfil").addEventListener("click", (event) => {
-    event.preventDefault();
-    cargarPerfil();
-  });
-  document.getElementById("btn-cerrar-sesion").addEventListener("click", cerrarSesion);
-  document.getElementById("drawer-cerrar-sesion").addEventListener("click", (event) => {
-    event.preventDefault();
-    cerrarSesion();
-  });
-  document.getElementById("btn-volver-lista").addEventListener("click", () => {
-    ir("pantalla-lista");
-  });
+  document.getElementById("nav-perfil").addEventListener("click", cargarPerfil);
+  document.getElementById("btn-avisos").addEventListener("click", cargarAvisos);
+  document.getElementById("nav-avisos").addEventListener("click", cargarAvisos);
+  document.getElementById("nav-agenda").addEventListener("click", volverAgenda);
+  document.getElementById("btn-volver-avisos").addEventListener("click", volverAgenda);
+  document.getElementById("btn-volver-lista").addEventListener("click", volverAgenda);
   document.getElementById("btn-volver-evidencia").addEventListener("click", () => {
     ir("pantalla-detalle");
   });
   document.getElementById("btn-volver-cerrar").addEventListener("click", () => {
     ir("pantalla-detalle");
   });
-  document.getElementById("btn-volver-perfil").addEventListener("click", () => {
-    ir("pantalla-lista");
+  document.getElementById("btn-volver-perfil").addEventListener("click", volverAgenda);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && document.getElementById("pantalla-lista").classList.contains("active")) {
+      cargarCompromisos(true);
+    }
   });
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/movil/sw.js", { scope: "/movil/" }).catch(() => {
-      mostrarToast("No fue posible activar el acceso rápido.");
-    });
+    navigator.serviceWorker.register("/movil/sw.js", { scope: "/movil/", updateViaCache: "none" })
+      .catch(() => { /* La navegación directa funciona sin service worker. */ });
   }
 
   inicializarSesion();

@@ -108,6 +108,7 @@ class ApiLoginView(View):
                 "rut": employee.rut if employee else "",
                 "role": role.name if role else "",
                 "scope": role.scope if role else "",
+                "delegation": employee.delegation.name if employee and employee.delegation_id else "",
             },
             "debe_cambiar_clave": debe_cambiar,
         })
@@ -140,6 +141,7 @@ class ApiUserView(View):
                 "rut": employee.rut if employee else "",
                 "role": role.name if role else "",
                 "scope": role.scope if role else "",
+                "delegation": employee.delegation.name if employee and employee.delegation_id else "",
             },
             "debe_cambiar_clave": bool(employee and employee.must_change_password),
         })

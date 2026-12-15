@@ -8,7 +8,7 @@
 </div>
 
 <section class="card toolbar" aria-label="Filtros del tubo de cartas">
-  <form method="get" action="{% url 'letters_tube' %}">
+  <form data-live method="get" action="{% url 'letters_tube' %}">
     <div class="grow">
       <label for="lettersSearch">Buscar</label>
       <input class="in" id="lettersSearch" name="q" type="search" value="{{ q }}" placeholder="Código, carta, reclamo, felicitación o responsable">
@@ -90,7 +90,7 @@
     <div><label class="fl" for="letterDelegation">Delegación</label><select class="in" id="letterDelegation" name="delegation" required>{% for delegation in letter_delegations %}<option value="{{ delegation.pk }}">{{ delegation.code }} · {{ delegation.name }}</option>{% endfor %}</select></div>
     <div><label class="fl" for="letterDate">Fecha de solicitud</label><input class="in" id="letterDate" name="request_date" type="date" required></div>
     <div><label class="fl" for="letterDue">Fecha de compromiso</label><input class="in" id="letterDue" name="due_date" type="date"></div>
-    <div><label class="fl" for="letterResponsible">Responsable</label><select class="in" id="letterResponsible" name="responsible"><option value="">Sin asignar</option>{% for employee in letter_responsibles %}<option value="{{ employee.pk }}">{{ employee.full_name }} · {{ employee.delegation.name }}</option>{% endfor %}</select></div>
+    <div><label class="fl" for="letterResponsible">Responsable</label><select class="in" id="letterResponsible" name="responsible"><option value="">Sin asignar</option>{% for employee in letter_responsibles %}<option data-delegation="{{ employee.delegation_id }}" value="{{ employee.pk }}">{{ employee.full_name }} · {{ employee.delegation.name }}</option>{% endfor %}</select></div>
     <div><label class="fl" for="letterSupport">Área de apoyo</label><input class="in" id="letterSupport" name="support_area" maxlength="100"></div>
     <div class="full"><label class="fl" for="letterNotes">Observaciones</label><textarea class="in" id="letterNotes" name="notes" rows="3"></textarea></div>
     <div class="full formfoot"><button class="btn primary" type="submit">Registrar carta</button></div>

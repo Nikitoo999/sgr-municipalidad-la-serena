@@ -350,10 +350,10 @@
 
   // Protege los cambios sin guardar cuando se cambia de delegación o período.
   document.querySelectorAll('[data-context-switch]').forEach(function (ctx) {
-    var previousCtx = ctx.value;
     ctx.addEventListener('change', function () {
       var form = ctx.form;
       var contextName = ctx.dataset.contextSwitch;
+      var previous = Array.from(ctx.options).find(function (option) { return option.defaultSelected; });
       var dirty = document.querySelector('form[data-dirty="1"]');
       if (!dirty || !window.Swal) { form.submit(); return; }
       Swal.fire({
@@ -368,7 +368,7 @@
         if (result.isConfirmed) {
           form.submit();
         } else {
-          ctx.value = previousCtx;
+          if (previous) ctx.value = previous.value;
         }
       });
     });

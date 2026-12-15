@@ -11,7 +11,7 @@
 
 {% if periodos %}
 <section class="card toolbar goals-toolbar" aria-label="Filtros de metas">
-  <form id="toolbarForm" method="get" role="search">
+  <form id="toolbarForm" data-live method="get" role="search">
     <div class="statebox">
       <label for="periodo">Período</label>
       <select class="in" id="periodo" name="periodo">
@@ -31,6 +31,9 @@
       </select>
     </div>
     {% endif %}
+    <label class="statebox">Buscar
+      <input type="search" class="in" name="q" value="{{ query }}" maxlength="100" placeholder="Meta, funcionario o cargo">
+    </label>
     <button class="btn soft" type="submit">Filtrar</button>
   </form>
 </section>

@@ -17,7 +17,7 @@
   .k-done{border-left-color:var(--ok)}.k-done .v{color:var(--ok)}
   .k-progress{border-left-color:#c98a10}.k-progress .v{color:#b07400}
   .k-alert{border-left-color:var(--bad)}.k-alert .v{color:var(--bad)}
-  .tb-board{display:grid;grid-template-columns:repeat(4,minmax(240px,1fr));gap:16px;overflow-x:auto;padding-bottom:6px}
+  .tb-board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;overflow-x:auto;padding-bottom:6px}
   .tb-col{background:#f4ede9;border:1px solid #ebe0da;border-radius:12px;padding:14px;min-height:260px;display:flex;flex-direction:column;transition:box-shadow .15s,background .15s}
   .tb-col.drop-ok{background:#efe4de;box-shadow:inset 0 0 0 2px var(--col)}
   .tb-col-h{display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;margin-bottom:12px;border-bottom:2px solid #e2d6cf}
@@ -28,8 +28,8 @@
   .tb-card{background:#fff;border:1px solid var(--line);border-left:4px solid var(--col);border-radius:8px;padding:12px 14px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
   .tb-card[draggable="true"]{cursor:grab}
   .tb-card.dragging{opacity:.45}
-  .tb-card-top{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px}
-  .tb-code{font-family:ui-monospace,Consolas,monospace;font-weight:700;font-size:13px;color:var(--col)}
+  .tb-card-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px}
+  .tb-code{font-family:ui-monospace,Consolas,monospace;font-weight:700;font-size:13px;color:var(--col);white-space:nowrap}
   .tb-tag{font-family:ui-monospace,Consolas,monospace;font-size:11px;background:var(--info-bg);color:var(--info);border-radius:6px;padding:2px 6px}
   .tb-card h3{font-size:16px;line-height:1.35;margin:0 0 6px}
   .col-done .tb-card h3{text-decoration:line-through;color:var(--muted)}
@@ -44,7 +44,12 @@
   .tb-empty{color:var(--muted);font-size:13px;text-align:center;padding:18px 6px;border:1px dashed #dccfc8;border-radius:8px}
   .tb-more{font-size:12px;color:var(--muted);text-align:center;margin-top:8px}
   @media (max-width:1100px){.tb-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media (max-width:560px){.tb-kpis{grid-template-columns:1fr}.tb-board{grid-template-columns:repeat(4,85vw)}}
+  .tb-board{container-type:inline-size}
+  .tb-col,.tb-card,.tb-card *{min-width:0;overflow-wrap:anywhere}
+  .tb-card footer,.tb-col h2,.tb-card .row{flex-wrap:wrap}
+  @container (max-width:1040px){.tb-col{padding:7px}.tb-card{padding:9px}.tb-col h2{font-size:13px;letter-spacing:0}}
+  @media(max-width:1080px){.tb-board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media (max-width:560px){.tb-kpis{grid-template-columns:1fr}.tb-board{grid-template-columns:1fr}}
 </style>
 {% endblock %}
 {% block content %}
@@ -62,7 +67,7 @@
 </div>
 
 <section class="card toolbar" aria-label="Filtros del tubo">
-<form method="get" role="search" style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
+<form data-live method="get" role="search" style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
     <input type="hidden" name="vista" value="{{ vista }}">
     {% if filter_delegations|length > 1 %}
     <div class="statebox">
@@ -75,6 +80,14 @@
     </select>
     </div>
     {% endif %}
+    <div class="statebox">
+    <label for="responsable">Responsable</label>
+    <select class="in" id="responsable" name="responsable">
+      <option value="">Todos</option>
+      {% for key, name in people %}<option value="{{ key }}"{% if person == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select></div>
+    <div class="statebox"><label for="tubeQuery">Buscar</label>
+    <input class="in" id="tubeQuery" type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Código, gestión o nombre"></div>
     <div class="statebox">
     <label for="estado">Estatus</label>
     <select class="in" id="estado" name="estado">
@@ -108,8 +121,7 @@
   </div>
   {% endfor %}
 </section>
-{% if filas_resumen %}
-<details class="card" style="margin:0 0 16px" open>
+<details class="card" id="teamSummary" style="margin:0 0 16px">
   <summary><strong>Resumen colectivo por funcionario</strong> <span class="meta">· exigencia {{ umbral_tubo }} % de solicitudes realizadas</span></summary>
   <div class="tablewrap" style="margin-top:10px">
   <table>
@@ -118,15 +130,14 @@
     <tbody>
     {% for f in filas_resumen %}
     <tr><td>{{ f.nombre }}</td><td>{{ f.total }}</td><td>{{ f.realizadas }}</td><td>{{ f.abiertas }}</td><td>{% if f.vencidas %}<span class="badge b-bad">{{ f.vencidas }}</span>{% else %}0{% endif %}</td>
-      <td><span class="badge {% if f.cumple %}b-ok{% else %}b-warn{% endif %}">{{ f.pct|default:"—" }} %</span></td></tr>
+      <td><span class="badge {% if f.cumple %}b-ok{% else %}b-warn{% endif %}">{{ f.pct|default_if_none:"—" }} %</span></td></tr>
     {% endfor %}
     <tr><th scope="row">{{ total_resumen.nombre }}</th><td>{{ total_resumen.total }}</td><td>{{ total_resumen.realizadas }}</td><td>{{ total_resumen.abiertas }}</td><td>{{ total_resumen.vencidas }}</td>
-      <td><span class="badge {% if total_resumen.cumple %}b-ok{% else %}b-warn{% endif %}">{{ total_resumen.pct|default:"—" }} %</span></td></tr>
+      <td><span class="badge {% if total_resumen.cumple %}b-ok{% else %}b-warn{% endif %}">{{ total_resumen.pct|default_if_none:"—" }} %</span></td></tr>
     </tbody>
   </table>
   </div>
 </details>
-{% endif %}
 {% if no_aplica %}<p class="meta">{{ no_aplica }} solicitud{{ no_aplica|pluralize:"es" }} marcada{{ no_aplica|pluralize }} como «No aplica» no se muestra{{ no_aplica|pluralize:"n" }} en el tablero (ver Planilla).</p>{% endif %}
 {% if can_edit %}<p class="meta">Arrastra una tarjeta a otra columna o usa su botón de avance. Para pasar a «Realizados» se pide la foto de respaldo y el código de verificación.</p>{% endif %}
 
@@ -152,7 +163,7 @@
         {% if e.source_task_id %}<p>{{ e.approved_activities }} de {{ e.total_activities }} actividades aprobadas</p>{% endif %}
         <p class="ln"><strong>Solicitante:</strong> {{ e.requester }}</p>
         {% if e.support_area %}<p class="ln apoyo"><strong>Apoyo:</strong> {{ e.support_area }}</p>{% endif %}
-        {% if not e.has_contact %}<p class="warn">Sin teléfono del solicitante: no suma puntaje</p>{% endif %}
+        {% if not e.has_contact %}<p class="warn">Sin teléfono del solicitante: esta gestión no suma al indicador del tubo. Las actividades se evalúan por separado.</p>{% endif %}
         {% if e.organization %}<p class="ln"><strong>Organización:</strong> {{ e.organization.name }}</p>{% endif %}
         {% if e.carried_to_period %}<p class="ln"><strong>Traspaso:</strong> {{ e.carried_to_period.name }}</p>
         {% elif e.intake_period %}<p class="ln"><strong>Período:</strong> {{ e.intake_period.name }}</p>{% endif %}
@@ -217,7 +228,7 @@
         {% if e.fuera_de_plazo %}<span class="badge b-warn">Fuera de plazo</span>{% endif %}<br>
         {{ e.title }}<br>
         <span class="meta">
-            {{ e.get_origin_display }} · {{ e.requester }}{% if e.contact_phone %} · Tel. {{ e.contact_phone }}{% else %} · <em>sin teléfono (no suma)</em>{% endif %}{% if e.territory %} · {{ e.territory }}{% endif %}
+            {{ e.get_origin_display }} · {{ e.requester }}{% if e.contact_phone %} · Tel. {{ e.contact_phone }}{% else %} · <em>sin teléfono (no suma al indicador del tubo)</em>{% endif %}{% if e.territory %} · {{ e.territory }}{% endif %}
             {% if e.letter_number %} · Carta N° {{ e.letter_number }}{% endif %}
         </span>
         </td>
@@ -331,7 +342,7 @@ Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}
         <select class="in" id="n-responsible" name="responsible">
           <option value="">Sin asignar</option>
           {% for r in responsables %}
-          <option value="{{ r.pk }}">{{ r.full_name }} ({{ r.delegation.name }})</option>
+          <option data-delegation="{{ r.delegation_id }}" value="{{ r.pk }}">{{ r.full_name }} ({{ r.delegation.name }})</option>
           {% endfor %}
         </select>
       </div>

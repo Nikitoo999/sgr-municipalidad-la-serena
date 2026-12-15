@@ -389,7 +389,7 @@ body.smodal-open{overflow:hidden}
 
 
 /* El modo móvil conserva el panel y sus enlaces en una sola columna. */
-.maintenance-toggle, .maintenance-panel, .nav-pin { display: none; }
+.nav-pin { display: none; }
 
 @media (min-width: 901px) {
   .shell:has(.side[data-ready]) { grid-template-columns: auto minmax(0, 1fr); }
@@ -402,7 +402,7 @@ body.smodal-open{overflow:hidden}
     border-color: var(--line);
     background: linear-gradient(160deg, #fff 35%, #fbf7f7);
   }
-  .side[data-ready] .side-main, .side[data-ready] .maintenance-panel {
+  .side[data-ready] .side-main {
     display: flex;
     flex: none;
     flex-direction: column;
@@ -414,8 +414,8 @@ body.smodal-open{overflow:hidden}
     overflow: hidden;
     transition: width .16s ease;
   }
-  .side[data-ready]:is([data-main-expanded], :has(:focus-visible)) .side-main { width: 228px; }
-  .side[data-ready] .nav { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+  .side[data-ready]:is([data-main-expanded], :has(:focus-visible)) .side-main { width: 246px; }
+  .side[data-ready] .nav { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; }
   .side[data-ready] .nav :is(a,summary), .side[data-ready] button {
     display: flex;
     align-items: center;
@@ -448,24 +448,10 @@ body.smodal-open{overflow:hidden}
   .side[data-ready]:is([data-main-expanded], :has(:focus-visible)) .side-main .nav a span { white-space: normal; }
   .side[data-ready] :is(a,button,summary):hover { color: var(--ink); background: #f2eeee; }
   .side[data-ready] :is(a,button,summary):focus-visible { outline-offset: -3px; }
-  .side[data-ready] .nav [aria-current=page],
-  .side[data-ready]:has(.maintenance-panel [aria-current=page]) .maintenance-toggle {
+  .side[data-ready] .nav [aria-current=page] {
     color: var(--muni-dark);
     background: var(--muni-tint);
     box-shadow: inset 3px 0 var(--muni);
-  }
-  .side[data-ready] .side-main .maintenance-link { display: none; }
-  .side[data-ready] .maintenance-panel {
-    display: none;
-    width: 216px;
-    background: #fcfafa;
-    border-left: 1px solid var(--line);
-  }
-  .side[data-ready][data-maintenance-open] .maintenance-panel { display: flex; }
-  .maintenance-panel h2 {
-    margin: 4px 10px 12px;
-    font-size: 15px;
-    color: var(--muni-dark);
   }
   .side[data-ready] .nav-pin {
     flex: none;
@@ -478,4 +464,25 @@ body.smodal-open{overflow:hidden}
 }
 @media (prefers-reduced-motion: reduce) {
   .side[data-ready] .side-main { transition: none; }
+}
+
+/* Cabecera municipal y navegación en una sola columna */
+.top .brand { flex-direction:column; gap:2px; justify-content:center; }
+.top .brand-logo-box,.top .brand-logo { height:35px; width:auto }
+.top .brand-tx { display:block; font-size:12px; font-weight:600; line-height:1.2; max-width:none; letter-spacing:0 }
+#side, #side .nav { scrollbar-width:none; overflow-x:hidden; }
+#side::-webkit-scrollbar, #side .nav::-webkit-scrollbar { display:none }
+#side .nav { overflow-y:auto }
+#side .nav :is(a,summary) { min-width:0; box-sizing:border-box; }
+#side .nav summary span:first-of-type, #side .nav a span { white-space:normal; overflow-wrap:anywhere }
+#side .nav-caret { flex:none }
+.quick-links { display:flex; flex-wrap:wrap; gap:8px }
+body[data-module=home] .stat { border-top:3px solid var(--muni); border-radius:12px; padding:16px }
+#main .in[type=search] { max-width:100%; min-width:0 }
+@media(max-width:680px) {
+  .top .brand-logo-box,.top .brand-logo { height:auto; width:82px }
+  .top .brand-tx { white-space:normal; text-align:center; max-width:94px; font-size:10px }
+  .top .who { min-width:0; gap:3px }
+  .top .deleg-switch { min-width:0; flex-shrink:1 }
+  .top .deleg-switch select { max-width:100% }
 }

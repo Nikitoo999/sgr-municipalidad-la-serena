@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#920000">
 <link rel="icon" type="image/png" href="{% static 'portal/img/logo_muni.png' %}">
 <title>{% block title %}Inicio{% endblock %} – Sistema Municipal</title>
-<link rel="stylesheet" href="{% static 'portal/css/sgr.css' %}?v=14">
+<link rel="stylesheet" href="{% static 'portal/css/sgr.css' %}?v=15">
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.10.1/dist/sweetalert2.all.min.js"></script>
 {% block extra_head %}{% endblock %}
 </head>
@@ -18,7 +18,7 @@
   {# Logo institucional oficial: portal/static/portal/img/logo_muni.png #}
   <div class="brand">
     <span class="brand-logo-box"><img src="{% static 'portal/img/logo_muni.png' %}" alt="Municipalidad de La Serena" class="brand-logo"></span>
-    <span class="brand-tx">SGR <small>· Gestión Municipal</small></span>
+    <span class="brand-tx">Sistema de Gestión Municipal</span>
   </div>
   <div class="who">
     <div class="deleg-switch" title="Delegación activa">
@@ -105,14 +105,6 @@
         {% endif %}
       </details>
       {% endif %}
-      {% if sgr_menu %}
-      <details class="nav-section">
-        <summary title="Administración">{% sgr_icon 'modules' 18 %}<span>Administración</span><span class="nav-caret" aria-hidden="true"></span></summary>
-        {% for item in sgr_menu %}
-          {% include "portal/nav_module.html" %}
-        {% endfor %}
-      </details>
-      {% endif %}
       {% if sgr_can_view_tubes or sgr_can_view_letters %}
       <details class="nav-section">
         <summary title="Comunicación y seguimiento">{% sgr_icon 'clip' 18 %}<span>Comunicación y seguimiento</span><span class="nav-caret" aria-hidden="true"></span></summary>
@@ -125,11 +117,17 @@
         <a href="{% url 'notices' %}"{% if active_module == 'notices' %} aria-current="page"{% endif %}>{% sgr_icon 'bell' 16 %}<span>Avisos y alertas</span></a>
       </details>
       {% else %}
+      <a href="{% url 'notices' %}"{% if active_module == 'notices' %} aria-current="page"{% endif %}>{% sgr_icon 'bell' 16 %}<span>Avisos y alertas</span></a>
       {% endif %}
       {% if sgr_can_view_tasks %}
       <a href="{% url 'pending_transfer' %}"{% if request.resolver_match.url_name == 'pending_transfer' %} aria-current="page"{% endif %}>{% sgr_icon 'calendar' 16 %}<span>Pendientes a traspasar</span></a>
       {% endif %}
-      <a href="{% url 'notices' %}"{% if active_module == 'notices' %} aria-current="page"{% endif %}>{% sgr_icon 'bell' 16 %}<span>Avisos y alertas</span></a>
+      {% if sgr_menu or sgr_role.scope == 'all' or sgr_can_view_organizations or sgr_can_view_users %}
+      <details class="nav-section">
+        <summary title="Administración">{% sgr_icon 'modules' 18 %}<span>Administración</span><span class="nav-caret" aria-hidden="true"></span></summary>
+        {% for item in sgr_menu %}
+          {% include "portal/nav_module.html" %}
+        {% endfor %}
       {% if sgr_role.scope == 'all' %}
       <a href="{% url 'audit_log' %}"{% if active_module == 'audit' %} aria-current="page"{% endif %}>{% sgr_icon 'shield' 16 %}<span>Auditoría</span></a>
       {% endif %}
@@ -139,23 +137,17 @@
       {% if sgr_can_view_users %}
       <a href="{% url 'organigrama' %}"{% if request.resolver_match.url_name == 'organigrama' %} aria-current="page"{% endif %}>{% sgr_icon 'users' 16 %}<span>Organigrama de funcionarios</span></a>
       {% endif %}
+      </details>
+      {% endif %}
       {% if sgr_maintenance %}
-      <button type="button" class="maintenance-toggle" aria-controls="maintenance" aria-expanded="false" title="Mantenedores">
-        {% sgr_icon 'modules' 18 %}<span>Mantenedores</span>
-      </button>
+      <details class="nav-section" id="maintenance">
+        <summary title="Mantenedores">{% sgr_icon 'modules' 18 %}<span>Mantenedores</span><span class="nav-caret" aria-hidden="true"></span></summary>
+        {% for item in sgr_maintenance %}{% include "portal/nav_module.html" %}{% endfor %}
+      </details>
       {% endif %}
     </nav>
     {% include "portal/nav_pin.html" with panel="main" label="menú principal" %}
     </div>
-    {% if sgr_maintenance %}
-    <section class="maintenance-panel" id="maintenance" aria-label="Mantenedores">
-      <h2>Mantenedores</h2>
-      <nav class="nav" aria-label="Mantenedores">
-        {% for item in sgr_maintenance %}{% include "portal/nav_module.html" %}{% endfor %}
-      </nav>
-      {% include "portal/nav_pin.html" with panel="maintenance" label="mantenedores" %}
-    </section>
-    {% endif %}
   </aside>
   {% endif %}
   <main id="main" tabindex="-1">
@@ -325,9 +317,10 @@
 </div>
 {% endif %}
 {% if not sgr_embed %}<script src="{% static 'portal/js/navigation.js' %}"></script>{% endif %}
-<script src="{% static 'portal/js/sgr.js' %}?v=9"></script>
+<script src="{% static 'portal/js/sgr.js' %}?v=10"></script>
 <script src="{% static 'portal/js/modal.js' %}?v=3"></script>
 <script src="{% static 'portal/js/profile_photo.js' %}?v=1"></script>
+<script defer src="{% static 'portal/js/filters.js' %}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

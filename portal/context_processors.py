@@ -174,7 +174,9 @@ def sgr_context(request):
     goal_modules = ("goals", "positions", "items", "achievements", "reports", "periods")
     operational_modules = ("attentions", "tasks", "organizations")
     follow_modules = ("goals", "positions", "items", "achievements", "reports", "periods")
-    grouped_modules = set(goal_modules) | set(operational_modules)
+    maintenance_keys = crud_keys - {"users", "roles"} - set(operational_modules) - set(goal_modules)
+    # Mantener el catálogo de ítems accesible desde Metas y resultados.
+    grouped_modules = set(goal_modules) | set(operational_modules) | maintenance_keys
     return {
         # Página abierta dentro de la ventana emergente (portal.modal).
         "sgr_active_period": active_period(request) if request.user.is_authenticated else None,
@@ -200,7 +202,7 @@ def sgr_context(request):
         "sgr_operational_menu": [item for item in menu if item["key"] in operational_modules],
         "sgr_goal_modules": goal_modules,
         "sgr_can_assign_goals": info.can("goals", "edit") and info.role.scope != "own_records",
-        "sgr_maintenance": [item for item in menu if item["maintenance"]],
+        "sgr_maintenance": [item for item in menu if item["key"] in maintenance_keys],
         "sgr_can_view_tubes": info.can("achievements", "view"),
         "sgr_can_view_letters": bool(
             info.role
