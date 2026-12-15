@@ -115,6 +115,16 @@ def get_role(user):
     )
 
 
+def can_access_letters(user):
+    role = get_role(user)
+    return bool(role and (role.is_virtual or role.code == "ROL01"))
+
+
+def can_assign_tasks(request):
+    info = get_access(request)
+    return bool(info.role and info.role.scope != "own_records" and info.can("tasks", "create"))
+
+
 def can_review_activities(user):
     role = get_role(user)
     return bool(role and (role.is_virtual or role.code in ("ROL01", "ROL02")))

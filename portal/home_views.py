@@ -1,6 +1,7 @@
 """Vistas del shell (Parte 3: Inicio, cambio de delegación y placeholders)."""
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db.models import Q
 from django.shortcuts import redirect
 from django.views import View
 from django.views.generic import TemplateView
@@ -89,7 +90,7 @@ class HomeView(LoginRequiredMixin, TemplateView):
             records = tubos_del_alcance(self.request).filter(
                 tubos_del_periodo(periodo),
                 status__in=TUBO_ABIERTO,
-            )
+            ).filter(Q(responsible__user=user) | Q(source_task__assigned_to__user=user))
             commitments = {"count": records.count(), "entries": list(records.order_by("due_date", "pk")[:5])}
         context.update({
             "ritmo": ritmo,

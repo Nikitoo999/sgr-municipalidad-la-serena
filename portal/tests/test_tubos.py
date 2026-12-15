@@ -86,15 +86,24 @@ class TubosTests(TestCase):
         self.assertEqual(resp.status_code, 403)
         self.assertFalse(TubeEntry.objects.filter(title="No debería").exists())
 
-    def test_filtro_por_canal(self):
+    def test_filtro_por_delegacion_incluye_antena_y_excluye_cartas(self):
         TubeEntry.objects.create(
             delegation=self.d1, channel="letters", title="Carta de prueba", requester="X",
             request_date=date(2026, 11, 4),
         )
+        TubeEntry.objects.create(
+            delegation=self.d1, channel="antenna", title="Gestión territorial histórica", requester="X",
+            request_date=date(2026, 11, 4),
+        )
         self.login()
-        resp = self.client.get(reverse("tubes"), {"canal": "letters"})
-        self.assertContains(resp, "Carta de prueba")
-        self.assertNotContains(resp, "Poda en Las Compañías")
+        resp = self.client.get(reverse("tubes"), {"delegacion": self.d1.pk})
+        self.assertContains(resp, "Gestión territorial histórica")
+        self.assertNotContains(resp, "Reparación en Avenida del Mar")
+        self.assertNotContains(resp, "Carta de prueba")
+        self.assertNotContains(resp, "Tubo Antena")
+        for profile in ("coord", "ana"):
+            self.login(profile)
+            self.assertEqual(self.client.get(reverse("tubes"), {"delegacion": self.d2.pk}).status_code, 403)
 
     # --- ingreso ---------------------------------------------------------
     def test_ingresar_solicitud_genera_codigo_de_verificacion(self):
@@ -176,6 +185,28 @@ class TubosTests(TestCase):
         self.assertEqual(resp.context["vista"], "planilla")
         self.assertContains(resp, "Poda en Las Compañías")
         self.assertContains(resp, "<table>", html=False)
+
+    def test_planilla_prioriza_vencidas_sobre_gestiones_normales(self):
+        vencida = TubeEntry.objects.create(
+            delegation=self.d1,
+            title="Gestión vencida",
+            requester="Vecina",
+            responsible=self.ana,
+            request_date=date(2026, 11, 1),
+            due_date=timezone.localdate() - timedelta(days=5),
+        )
+        normal = TubeEntry.objects.create(
+            delegation=self.d1,
+            title="Gestión normal",
+            requester="Vecino",
+            responsible=self.ana,
+            request_date=timezone.localdate(),
+            due_date=timezone.localdate() + timedelta(days=10),
+        )
+        self.login()
+        response = self.client.get(reverse("tubes"), {"vista": "planilla"})
+        page_ids = [entry.pk for entry in response.context["pagina"].object_list]
+        self.assertLess(page_ids.index(vencida.pk), page_ids.index(normal.pk))
 
     def test_cambio_de_estatus_por_ajax_responde_json(self):
         self.login()

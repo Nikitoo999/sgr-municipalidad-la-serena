@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#920000">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23920000'/%3E%3Cpath d='M9 25V8h10v17M19 13h4v12M12 12h4M12 16h4M12 20h4' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="{% static 'portal/img/logo_muni.png' %}">
 <title>{% block title %}Inicio{% endblock %} – Sistema Municipal</title>
-<link rel="stylesheet" href="{% static 'portal/css/sgr.css' %}?v=13">
+<link rel="stylesheet" href="{% static 'portal/css/sgr.css' %}?v=14">
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.10.1/dist/sweetalert2.all.min.js"></script>
 {% block extra_head %}{% endblock %}
 </head>
@@ -86,6 +86,14 @@
     <div class="side-who"><strong>{{ sgr_display_name }}</strong><br><span class="subtle">{{ sgr_role.name }}</span></div>
     <nav class="nav" aria-label="Módulos">
       <a href="{% url 'home' %}"{% if active_module == 'home' %} aria-current="page"{% endif %}>{% sgr_icon 'home' 18 %}<span>Inicio</span></a>
+      {% if sgr_operational_menu %}
+      <details class="nav-section">
+        <summary title="Gestión operativa">{% sgr_icon 'layers' 18 %}<span>Gestión operativa</span><span class="nav-caret" aria-hidden="true"></span></summary>
+        {% for item in sgr_operational_menu %}
+          {% include "portal/nav_module.html" %}
+        {% endfor %}
+      </details>
+      {% endif %}
       {% if sgr_goal_menu %}
       <details class="nav-section"{% if active_module in sgr_goal_modules %} open{% endif %}>
         <summary title="Metas y resultados">{% sgr_icon 'goal' 18 %}<span>Metas y resultados</span><span class="nav-caret" aria-hidden="true"></span></summary>
@@ -93,15 +101,30 @@
           {% include "portal/nav_module.html" with goal_group=True %}
         {% endfor %}
         {% if sgr_can_assign_goals %}
-        <a href="{% url 'goal_assignment' %}"{% if request.resolver_match.url_name == 'goal_assignment' %} aria-current="page"{% endif %}>{% sgr_icon 'users' 16 %}<span>Asignar metas</span></a>
+        <a href="{% url 'goal_assignment' %}" data-sgr-modal data-modal-follow data-modal-title="Asignar metas por cargo"{% if request.resolver_match.url_name == 'goal_assignment' %} aria-current="page"{% endif %}>{% sgr_icon 'users' 16 %}<span>Asignar metas</span></a>
         {% endif %}
       </details>
       {% endif %}
-      {% for item in sgr_menu %}
-        {% include "portal/nav_module.html" %}
-      {% endfor %}
-      {% if sgr_can_view_tubes %}
-      <a href="{% url 'tubes' %}"{% if request.resolver_match.url_name == 'tubes' or request.resolver_match.url_name == 'tube_detail' %} aria-current="page"{% endif %}>{% sgr_icon 'layers' 16 %}<span>Tubos de trabajo</span></a>
+      {% if sgr_menu %}
+      <details class="nav-section">
+        <summary title="Administración">{% sgr_icon 'modules' 18 %}<span>Administración</span><span class="nav-caret" aria-hidden="true"></span></summary>
+        {% for item in sgr_menu %}
+          {% include "portal/nav_module.html" %}
+        {% endfor %}
+      </details>
+      {% endif %}
+      {% if sgr_can_view_tubes or sgr_can_view_letters %}
+      <details class="nav-section">
+        <summary title="Comunicación y seguimiento">{% sgr_icon 'clip' 18 %}<span>Comunicación y seguimiento</span><span class="nav-caret" aria-hidden="true"></span></summary>
+        {% if sgr_can_view_tubes %}
+        <a href="{% url 'tubes' %}"{% if request.resolver_match.url_name == 'tubes' or request.resolver_match.url_name == 'tube_detail' %} aria-current="page"{% endif %}>{% sgr_icon 'layers' 16 %}<span>Tubo de trabajo</span></a>
+        {% endif %}
+        {% if sgr_can_view_letters %}
+        <a href="{% url 'letters_tube' %}"{% if request.resolver_match.url_name == 'letters_tube' %} aria-current="page"{% endif %}>{% sgr_icon 'clip' 16 %}<span>Tubo de cartas</span></a>
+        {% endif %}
+        <a href="{% url 'notices' %}"{% if active_module == 'notices' %} aria-current="page"{% endif %}>{% sgr_icon 'bell' 16 %}<span>Avisos y alertas</span></a>
+      </details>
+      {% else %}
       {% endif %}
       {% if sgr_can_view_tasks %}
       <a href="{% url 'pending_transfer' %}"{% if request.resolver_match.url_name == 'pending_transfer' %} aria-current="page"{% endif %}>{% sgr_icon 'calendar' 16 %}<span>Pendientes a traspasar</span></a>
@@ -291,8 +314,10 @@
       <span class="chat-title">Chat · {{ sgr_active_name }}</span>
       <button type="button" class="chat-close" id="chatCloseBtn" aria-label="Cerrar chat">{% sgr_icon 'x' 18 %}</button>
     </div>
-    <div class="chat-body" id="chatMessages" aria-live="polite"></div>
-    <form class="chat-form" id="chatForm" autocomplete="off">
+    <div class="chat-body" id="chatMessages" role="log" aria-live="polite">
+      <p class="chat-meta" id="chatStatus" role="status"></p>
+    </div>
+    <form class="chat-form" id="chatForm" autocomplete="off" data-no-disable="1">
       <input class="in" type="text" id="chatInput" placeholder="Escribe un mensaje…" maxlength="500" aria-label="Mensaje">
       <button class="btn primary" type="submit">Enviar</button>
     </form>
@@ -300,8 +325,8 @@
 </div>
 {% endif %}
 {% if not sgr_embed %}<script src="{% static 'portal/js/navigation.js' %}"></script>{% endif %}
-<script src="{% static 'portal/js/sgr.js' %}?v=8"></script>
-<script src="{% static 'portal/js/modal.js' %}?v=2"></script>
+<script src="{% static 'portal/js/sgr.js' %}?v=9"></script>
+<script src="{% static 'portal/js/modal.js' %}?v=3"></script>
 <script src="{% static 'portal/js/profile_photo.js' %}?v=1"></script>
 {% block scripts %}{% endblock %}
 </body>

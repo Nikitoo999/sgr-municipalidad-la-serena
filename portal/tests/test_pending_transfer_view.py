@@ -1,7 +1,8 @@
-from datetime import date
+from datetime import date, datetime
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from operaciones.models import Employee, Task
 from portal.tests.helpers import (
@@ -106,7 +107,7 @@ class PendingTransferViewTests(TestCase):
             goal=cls.meta_cerrada_d1, title="Tarea Borrada Cerrada",
             due_date=date(2026, 10, 1), status="Pendiente", assigned_to=cls.ana,
         )
-        cls.t_borrada.deleted_at = date(2026, 11, 1)
+        cls.t_borrada.deleted_at = timezone.make_aware(datetime(2026, 11, 1))
         cls.t_borrada.save()
 
     def login(self, username="supadmin_pt"):

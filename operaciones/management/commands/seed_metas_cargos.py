@@ -95,13 +95,15 @@ class Command(BaseCommand):
         )
 
         for code, name in ITEMS.items():
-            item, creado = ProjectItem.objects.update_or_create(
-                code=code, defaults={"name": name, "status": "Activo"},
-            )
-            if creado and code in ITEMS_INTERNOS:
-                # Ítems internos: no exigen nombre y teléfono del usuario (punto 2).
-                item.requires_contact = False
-                item.save(update_fields=["requires_contact"])
+            defaults = {"name": name, "status": "Activo"}
+            if code in ITEMS_INTERNOS:
+                # Aplicar la regla interna solo al crear; preservar ajustes municipales existentes.
+                defaults["requires_contact"] = False
+            item, creado = ProjectItem.objects.get_or_create(code=code, defaults=defaults)
+            if not creado:
+                if item.name != name or item.status != "Activo":
+                    item.name, item.status = name, "Activo"
+                    item.save(update_fields=["name", "status", "updated_at"])
 
         for pos_code, filas in METAS.items():
             try:

@@ -2,19 +2,19 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
-from django.db.models import Prefetch
-from django.shortcuts import get_object_or_404, redirect
+from django.db.models import Case, F, IntegerField, Prefetch, Q, Value, When
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import urlencode
 from django.views import View
 from django.views.generic import TemplateView, RedirectView
 from django.utils import timezone
 from operaciones.models import Activity, Employee, Evidence, Task
-from operaciones.tareas_tubos import guardar_tarea_en_tubo, vincular_tubo
+from operaciones.tareas_tubos import guardar_evidencia_actividad, guardar_tarea_en_tubo, vincular_tubo
 from operaciones.calculos import periodo_vigente
 from operaciones.models import Notice, TubeEntry
 from portal.validators import validate_image_file
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from sgr_core.models import Delegation, InstitutionalGoal, ProjectItem
 
 
@@ -23,7 +23,8 @@ from .period_context import operational_records, transfer_history
 from .access import ModulePermissionMixin
 from .modules import MODULE_ICONS, MODULE_LABELS
 from .audit import audit
-from .modal import ModalFormMixin
+from .modal import ModalFormMixin, is_modal
+from .institutional_goals import scoped_goals
 
 
 class KanbanRedirectView(LoginRequiredMixin, RedirectView):
@@ -66,14 +67,20 @@ class KanbanTaskStatusChangeRedirectView(LoginRequiredMixin, ModulePermissionMix
 def tareas_del_alcance(request):
     """Tareas que el usuario puede ver según su rol y la delegación activa."""
     role = access.get_role(request.user)
-    active = access.get_active_delegation(request)
-    qs = Task.objects.filter(deleted_at__isnull=True)
-    if role is None or active is None:
+    from .tubes_views import tube_delegations
+
+    qs = Task.alive.filter(
+        goal__deleted_at__isnull=True,
+        goal__delegation_id__in=[d.pk for d in tube_delegations(request.user)],
+    )
+    qs = qs.filter(Q(tube_entry__isnull=True) | Q(tube_entry__delegation_id=F("goal__delegation_id")))
+    if role is None:
         return qs.none()
-    if active != access.ALL_DELEGATIONS:
-        qs = qs.filter(goal__delegation_id=active.pk)
+    own = Q(assigned_to__user_id=request.user.pk)
     if role.scope == "own_records":
-        qs = qs.filter(assigned_to__user_id=request.user.pk)
+        qs = qs.filter(own)
+    if not access.can_access_letters(request.user):
+        qs = qs.filter(own | ~Q(tube_entry__channel=TubeEntry.Channel.LETTERS))
     return qs
 
 def items_de_la_tarea(tarea):
@@ -108,9 +115,17 @@ class AgendaView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             ),
         )
         return (
-            qs.select_related("goal", "assigned_to__user", "tube_entry")
+            qs.select_related("goal__period", "assigned_to__user", "tube_entry__intake_period")
             .prefetch_related(actividades)
-            .order_by("due_date", "pk")
+            .annotate(
+                _overdue=Case(
+                    When(status__in=("Pendiente", "En Progreso"), due_date__lt=timezone.localdate(), then=Value(0)),
+                    When(tube_entry__priority=True, then=Value(1)),
+                    default=Value(2),
+                    output_field=IntegerField(),
+                )
+            )
+            .order_by("_overdue", "due_date", "pk")
         )
 
     def get_context_data(self, **kwargs):
@@ -122,7 +137,9 @@ class AgendaView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             from operaciones.periodos import tubos_del_periodo
             from .period_context import active_period
 
-            review = TubeEntry.alive.filter(source_task__deleted_at__isnull=True,
+            from .tubes_views import tubos_del_alcance
+
+            review = tubos_del_alcance(self.request).filter(source_task__deleted_at__isnull=True,
                                             source_task__activities__deleted_at__isnull=True,
                                             source_task__activities__isnull=False).exclude(status="done")
             period = active_period(self.request)
@@ -133,12 +150,14 @@ class AgendaView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         puede_reasignar = info.can("tasks", "edit")
         candidatos = {}
         for tarea in tareas:
+            tarea.is_overdue = tarea.status in ("Pendiente", "En Progreso") and tarea.due_date < timezone.localdate()
             tarea.items_matriz = list(items_de_la_tarea(tarea))
             tarea.reasignaciones = list(
                 tarea.reassignments.select_related("original_employee__user", "reassigned_employee__user")
                 .order_by("-reassigned_at")[:3]
             )
-            if puede_reasignar:
+            if puede_reasignar and (access.can_access_letters(self.request.user) or
+                                     getattr(getattr(tarea, "tube_entry", None), "channel", None) != TubeEntry.Channel.LETTERS):
                 deleg_id = tarea.goal.delegation_id
                 if deleg_id not in candidatos:
                     candidatos[deleg_id] = list(
@@ -153,6 +172,13 @@ class AgendaView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
                 actividad.n_evidencias = len(evidencias)
                 actividad.n_validadas = sum(1 for e in evidencias if e.is_validated)
 
+        can_assign = access.can_assign_tasks(self.request)
+        task_form = TaskForm(request=self.request) if can_assign else None
+        can_create_task = bool(
+            task_form
+            and task_form.fields["goal"].queryset.exists()
+            and task_form.fields["assigned_to"].queryset.exists()
+        )
         context.update({
             "active_module": "tasks",
             "module_label": MODULE_LABELS["tasks"],
@@ -161,10 +187,138 @@ class AgendaView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             "estado": self.request.GET.get("estado", ""),
             "estados": Task._meta.get_field("status").choices,
             "can_create": info.can("tasks", "create"),
+            "can_assign": can_assign,
+            "can_create_task": can_create_task,
             "can_review": access.can_review_activities(self.request.user),
             "can_edit": info.can("tasks", "edit"),
         })
         return context
+
+
+class TaskForm(forms.ModelForm):
+    """Crea y asigna una tarea dentro del alcance y período disponibles."""
+
+    class Meta:
+        model = Task
+        fields = ["title", "description", "goal", "due_date", "assigned_to"]
+        labels = {
+            "goal": "Meta trimestral",
+            "assigned_to": "Responsable",
+            "due_date": "Fecha de compromiso",
+        }
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 2}),
+            "due_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        }
+
+    def __init__(self, *args, request, **kwargs):
+        super().__init__(*args, **kwargs)
+        goals = scoped_goals(request).filter(
+            deleted_at__isnull=True,
+            period__deleted_at__isnull=True,
+            period__status="En curso",
+            period__end_date__gte=timezone.localdate(),
+            delegation__status="Activa",
+        )
+        active = access.get_active_delegation(request)
+        if active is None:
+            goals = goals.none()
+        elif active != access.ALL_DELEGATIONS:
+            goals = goals.filter(delegation=active)
+        self.fields["goal"].queryset = goals.select_related("period", "delegation").order_by(
+            "period__start_date", "delegation__name", "name",
+        )
+        self.fields["assigned_to"].queryset = Employee.objects.filter(
+            deleted_at__isnull=True,
+            user__is_active=True,
+            delegation_id__in=goals.values("delegation_id"),
+        ).select_related("user", "delegation").order_by(
+            "delegation__name", "user__first_name", "user__last_name",
+        )
+        self.fields["assigned_to"].required = True
+        for field in self.fields.values():
+            field.widget.attrs.setdefault("class", "in")
+
+    def clean(self):
+        cleaned = super().clean()
+        goal = cleaned.get("goal")
+        employee = cleaned.get("assigned_to")
+        due_date = cleaned.get("due_date")
+        if goal and employee and employee.delegation_id != goal.delegation_id:
+            self.add_error("assigned_to", "El responsable debe pertenecer a la delegación de la meta.")
+        if goal and due_date and not goal.period.start_date <= due_date <= goal.period.end_date:
+            self.add_error(
+                "due_date",
+                f"El plazo debe estar dentro del período de la meta "
+                f"({goal.period.start_date:%d/%m/%Y} - {goal.period.end_date:%d/%m/%Y}).",
+            )
+        return cleaned
+
+
+class TaskCreateView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMixin, View):
+    """Crea una tarea desde el portal y la vincula al Tubo de Trabajo."""
+
+    module = "tasks"
+    action = "create"
+
+    def get(self, request):
+        if not access.can_assign_tasks(request):
+            raise PermissionDenied
+        return self._render_form(request, TaskForm(request=request))
+
+    def _render_form(self, request, form):
+        return render(request, "portal/task_form.html", {
+            "active_module": "tasks",
+            "form": form,
+        })
+
+    def _invalid_form(self, request, form):
+        if is_modal(request):
+            return self._render_form(request, form)
+        errores = "; ".join(error for values in form.errors.values() for error in values)
+        messages.error(request, f"No se pudo crear el compromiso: {errores}")
+        return redirect("tasks")
+
+    @transaction.atomic
+    def post(self, request):
+        if not access.can_assign_tasks(request):
+            raise PermissionDenied
+        form = TaskForm(request.POST, request=request)
+        if not form.is_valid():
+            return self._invalid_form(request, form)
+
+        goal = get_object_or_404(
+            form.fields["goal"].queryset.select_for_update(),
+            pk=form.cleaned_data["goal"].pk,
+        )
+        assigned_to = get_object_or_404(
+            form.fields["assigned_to"].queryset.select_for_update(),
+            pk=form.cleaned_data["assigned_to"].pk,
+            delegation_id=goal.delegation_id,
+        )
+        task = form.save(commit=False)
+        task.goal = goal
+        task.assigned_to = assigned_to
+        task.status = "Pendiente"
+        try:
+            guardar_tarea_en_tubo(task, request.user)
+        except ValidationError as exc:
+            form.add_error(None, exc.messages)
+            return self._invalid_form(request, form)
+
+        audit(
+            request,
+            "create",
+            module="tasks",
+            object_repr=f"Tarea {task.code}",
+            detail=f"Asignada a {task.assigned_to.full_name} en {goal.delegation.name}.",
+        )
+        messages.success(
+            request,
+            f"Compromiso {task.code} creado y asignado a {task.assigned_to.full_name}.",
+        )
+        return redirect("tasks")
+
 
 class ActivityForm(forms.ModelForm):
     """Actividad de la agenda (RF-009/RF-010).
@@ -258,30 +412,26 @@ class EvidenceCreateView(ModalFormMixin, LoginRequiredMixin, ModulePermissionMix
 
     @transaction.atomic
     def post(self, request, activity_id):
-        actividad = get_object_or_404(
-            Activity.objects.select_for_update().select_related("task"),
-            pk=activity_id, deleted_at__isnull=True,
-            task__in=tareas_del_alcance(request),
-        )
-        if not actividad.task.assigned_to_id or actividad.task.assigned_to.user_id != request.user.pk:
+        task_id = Activity.alive.filter(pk=activity_id).values_list("task_id", flat=True).first()
+        tarea = get_object_or_404(tareas_del_alcance(request).select_for_update(), pk=task_id)
+        if not tarea.assigned_to_id or tarea.assigned_to.user_id != request.user.pk:
             raise PermissionDenied
-        if actividad.task.status == "Completada" or actividad.evidences.filter(
-            deleted_at__isnull=True, review_status__in=["pending", "approved"],
-        ).exists():
-            messages.error(request, "La actividad ya tiene evidencia pendiente o aprobada.")
-            return redirect("tasks")
+        actividad = get_object_or_404(
+            Activity.objects.select_for_update(),
+            pk=activity_id,
+            task_id=tarea.pk,
+            deleted_at__isnull=True,
+        )
         form = EvidenceForm(request.POST, request.FILES)
         if form.is_valid():
-            evidencia = form.save(commit=False)
-            evidencia.submitted_by = actividad.task.assigned_to
-            evidencia.activity = actividad
-            evidencia.save()
-            entrada, _ = vincular_tubo(actividad.task, request.user, buscar_migracion_anterior=True)
-            TubeEntry.objects.filter(pk=entrada.pk).update(status="in_progress")
-            Task.objects.filter(pk=actividad.task_id).update(status="En Progreso")
-            actividad.status = Activity.Status.DONE
-            actividad.save(update_fields=["status", "updated_at"])
-            messages.success(request, f"Evidencia guardada en {actividad.task.code}.")
+            try:
+                guardar_evidencia_actividad(
+                    actividad.pk, form.cleaned_data["file"], tarea.assigned_to, request.user,
+                )
+            except ValidationError as exc:
+                messages.error(request, f"No se pudo subir la evidencia: {'; '.join(exc.messages)}")
+            else:
+                messages.success(request, f"Evidencia guardada en {tarea.code}.")
         else:
             errores = "; ".join(e for lista in form.errors.values() for e in lista)
             messages.error(request, f"No se pudo subir la evidencia: {errores}")
@@ -306,8 +456,18 @@ class EvidenceValidateView(ModalFormMixin, LoginRequiredMixin, ModulePermissionM
 
         if not access.can_review_activities(request.user):
             raise PermissionDenied
-        evidencia = get_object_or_404(Evidence.alive.select_for_update(), pk=evidence_id,
-                                      activity__deleted_at__isnull=True, activity__task__deleted_at__isnull=True)
+        evidencia = get_object_or_404(
+            Evidence.alive.select_for_update().select_related(
+                "activity__task__assigned_to__user", "submitted_by__user",
+            ),
+            pk=evidence_id,
+            activity__deleted_at__isnull=True,
+            activity__task__in=tareas_del_alcance(request),
+        )
+        if (not access.can_access_letters(request.user) and TubeEntry.alive.filter(
+            source_task_id=evidencia.activity.task_id, channel=TubeEntry.Channel.LETTERS,
+        ).exists()):
+            raise PermissionDenied
         actividad = Activity.objects.select_for_update().get(pk=evidencia.activity_id)
         if evidencia.review_status != ReviewStatus.PENDING or actividad.evidences.filter(
             deleted_at__isnull=True, is_validated=True,
@@ -670,6 +830,9 @@ class PendingTransferView(LoginRequiredMixin, ModulePermissionMixin, TemplateVie
         # Parte de tareas_del_alcance (respeta deleted_at__isnull=True y scoping por
         # delegación activa y rol/own_records)
         qs = tareas_del_alcance(self.request)
+        active = access.get_active_delegation(self.request)
+        if active not in (None, access.ALL_DELEGATIONS):
+            qs = qs.filter(goal__delegation=active)
 
         # Solo tareas no completadas, con meta y período válidos y período cerrado
         qs = (
@@ -727,15 +890,19 @@ class PendingTransferView(LoginRequiredMixin, ModulePermissionMixin, TemplateVie
 class PendingTransferExecuteView(LoginRequiredMixin, ModulePermissionMixin, View):
     """Ejecuta el traspaso de una tarea pendiente a una nueva meta institucional.
 
-    Requiere permiso tasks.edit. Clona la tarea origen en la meta destino
-    dentro de un período "En curso", sin alterar la tarea origen.
+    Requiere permiso tasks.edit. Conserva la tarea y su fecha de compromiso.
     """
 
     module = "tasks"
     action = "edit"
 
     def post(self, request, task_id):
+        from operaciones.periodos import tubos_del_periodo, traspasar_tubo
+
         tarea = get_object_or_404(tareas_del_alcance(request), pk=task_id, tube_entry__carried_to_period__isnull=True)
+        if (not access.can_access_letters(request.user) and
+                getattr(getattr(tarea, "tube_entry", None), "channel", None) == TubeEntry.Channel.LETTERS):
+            raise PermissionDenied
 
         # Validar estado origen
         if tarea.status not in ("Pendiente", "En Progreso"):
@@ -795,49 +962,28 @@ class PendingTransferExecuteView(LoginRequiredMixin, ModulePermissionMixin, View
                 )
                 return redirect("pending_transfer")
 
-        # Prevenir duplicados: misma title en la misma meta destino
-        if Task.objects.filter(
-            goal=target_goal,
-            title=tarea.title,
-            deleted_at__isnull=True,
-        ).exists():
-            messages.warning(
-                request,
-                f"Ya existe una tarea '{tarea.title}' en la meta '{target_goal.name}'. No se creó duplicado.",
-            )
+        if target_goal.period.start_date <= tarea.goal.period.end_date:
+            messages.error(request, "El período de destino debe ser posterior al de origen.")
             return redirect("pending_transfer")
-
-        # Calcular due_date
-        period_end = target_goal.period.end_date
-        period_start = target_goal.period.start_date
-        if tarea.due_date and period_start <= tarea.due_date <= period_end:
-            new_due_date = tarea.due_date
-        else:
-            new_due_date = period_end
-
-        # Ejecutar clonación atómicamente
         try:
-            nueva = guardar_tarea_en_tubo(
-                Task(
-                    goal=target_goal,
-                    title=tarea.title,
-                    description=tarea.description,
-                    due_date=new_due_date,
-                    status="Pendiente",
-                    assigned_to=tarea.assigned_to,
-                ),
-                request.user,
-            )
-        except Exception:
-            messages.error(
-                request, "Ocurrió un error al crear la tarea. Intente nuevamente."
-            )
+            with transaction.atomic():
+                from operaciones.tareas_tubos import vincular_tubo
+
+                entrada, _ = vincular_tubo(tarea, request.user, buscar_migracion_anterior=True)
+                entrada = TubeEntry.alive.select_for_update().filter(
+                    tubos_del_periodo(tarea.goal.period), pk=entrada.pk,
+                    delegation_id=tarea.goal.delegation_id,
+                    status__in=("received", "pending", "in_progress"),
+                ).first()
+                if entrada is None:
+                    messages.info(request, "La tarea ya fue traspasada o cerrada.")
+                    return redirect("pending_transfer")
+                traspasar_tubo(entrada, tarea.goal.period, target_goal.period, request.user)
+        except (ValidationError, RuntimeError):
+            messages.error(request, "No se pudo traspasar la tarea. Intente nuevamente.")
             return redirect("pending_transfer")
 
-        messages.success(
-            request,
-            f"Tarea '{nueva.title}' traspasada a la meta '{target_goal.name}' (código {nueva.code}).",
-        )
+        messages.success(request, f"Tarea {tarea.code} traspasada a {target_goal.period.name}.")
         return redirect("pending_transfer")
 
 
@@ -858,6 +1004,9 @@ class TaskReassignView(LoginRequiredMixin, ModulePermissionMixin, View):
         tarea = get_object_or_404(
             tareas_del_alcance(request).select_for_update(), pk=task_id,
         )
+        if (not access.can_access_letters(request.user) and
+                getattr(getattr(tarea, "tube_entry", None), "channel", None) == TubeEntry.Channel.LETTERS):
+            raise PermissionDenied
         motivo = request.POST.get("reason", "")
         notas = " ".join((request.POST.get("notes") or "").split())[:500]
         pk = request.POST.get("employee", "")

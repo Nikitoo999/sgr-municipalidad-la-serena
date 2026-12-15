@@ -64,15 +64,17 @@
 <section class="card toolbar" aria-label="Filtros del tubo">
 <form method="get" role="search" style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
     <input type="hidden" name="vista" value="{{ vista }}">
+    {% if filter_delegations|length > 1 %}
     <div class="statebox">
-    <label for="canal">Canal</label>
-    <select class="in" id="canal" name="canal">
-        <option value=""{% if not canal %} selected{% endif %}>Todos (tubo general)</option>
-        {% for valor, etiqueta in canales %}
-        <option value="{{ valor }}"{% if canal == valor %} selected{% endif %}>{{ etiqueta }}</option>
+    <label for="tubeDelegation">Delegación</label>
+    <select class="in" id="tubeDelegation" name="delegacion">
+        <option value="">Todas las delegaciones autorizadas</option>
+        {% for delegation in filter_delegations %}
+        <option value="{{ delegation.pk }}"{% if selected_delegation == delegation.pk|stringformat:"s" %} selected{% endif %}>{{ delegation.name }}</option>
         {% endfor %}
     </select>
     </div>
+    {% endif %}
     <div class="statebox">
     <label for="estado">Estatus</label>
     <select class="in" id="estado" name="estado">
@@ -142,7 +144,8 @@
                {% if can_edit and e.status != 'done' %}draggable="true"{% endif %}>
         <div class="tb-card-top">
           <span class="tb-code">{{ e.code }}</span>
-          {% if e.priority %}<span class="badge b-prio">PRIORITARIO</span>{% elif e.channel != 'delegation' %}<span class="tb-tag">{{ e.get_channel_display }}</span>{% endif %}
+          {% if e.priority %}<span class="badge b-prio">PRIORITARIO</span>{% endif %}
+          <span class="tb-tag">{{ e.origin_period_label }}</span>
           {% if e.letter_number %}<span class="tb-tag">Carta {{ e.letter_number }}</span>{% endif %}
         </div>
         <h3>{{ e.title }}</h3>
@@ -151,6 +154,8 @@
         {% if e.support_area %}<p class="ln apoyo"><strong>Apoyo:</strong> {{ e.support_area }}</p>{% endif %}
         {% if not e.has_contact %}<p class="warn">Sin teléfono del solicitante: no suma puntaje</p>{% endif %}
         {% if e.organization %}<p class="ln"><strong>Organización:</strong> {{ e.organization.name }}</p>{% endif %}
+        {% if e.carried_to_period %}<p class="ln"><strong>Traspaso:</strong> {{ e.carried_to_period.name }}</p>
+        {% elif e.intake_period %}<p class="ln"><strong>Período:</strong> {{ e.intake_period.name }}</p>{% endif %}
         {% if e.vencida %}<p class="warn">Compromiso vencido ({{ e.due_date|date:"d/m/Y" }})</p>
         {% elif e.proxima %}<p class="warn" style="color:var(--warn)">Próxima a vencer ({{ e.due_date|date:"d/m/Y" }})</p>{% endif %}
         {% if e.fuera_de_plazo %}<p class="warn" style="color:var(--warn)">Realizada fuera de plazo</p>{% endif %}
@@ -206,7 +211,7 @@
     {% for e in pagina %}
     <tr>
         <td>
-        <a href="{% url 'tube_detail' e.pk %}" data-sgr-modal data-modal-title="{{ e.code }}"><strong>{{ e.code }}</strong></a> · {{ e.get_channel_display }} · {{ e.delegation.name }}
+        <a href="{% url 'tube_detail' e.pk %}" data-sgr-modal data-modal-title="{{ e.code }}"><strong>{{ e.code }}</strong></a> · {{ e.delegation.name }} · {{ e.origin_period_label }}
         {% if e.priority %}<span class="badge b-prio">PRIORITARIO</span>{% endif %}
         {% if e.vencida %}<span class="badge b-bad">Vencida</span>{% elif e.proxima %}<span class="badge b-warn">Próxima a vencer</span>{% endif %}
         {% if e.fuera_de_plazo %}<span class="badge b-warn">Fuera de plazo</span>{% endif %}<br>
@@ -220,6 +225,7 @@
         <td>
         Solicitud: {{ e.request_date|date:"d/m/Y" }}<br>
         Compromiso: {% if e.due_date %}{{ e.due_date|date:"d/m/Y" }}{% else %}—{% endif %}
+        {% if e.carried_to_period %}<br>Origen traspasado: {{ e.carried_to_period.name }}{% elif e.intake_period %}<br>Período: {{ e.intake_period.name }}{% endif %}
         </td>
         <td>
         <span class="badge {% if e.status == 'done' %}b-ok{% elif e.status == 'pending' %}b-warn{% elif e.status == 'in_progress' or e.status == 'received' %}b-info{% endif %}">{{ e.get_status_display }}</span>
@@ -287,12 +293,6 @@ Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}
           {% for d in delegaciones %}
           <option value="{{ d.pk }}"{% if d.pk == activa_pk %} selected{% endif %}>{{ d.name }}</option>
           {% endfor %}
-        </select>
-      </div>
-      <div>
-        <label class="fl" for="n-channel">Canal</label>
-        <select class="in" id="n-channel" name="channel">
-          {% for valor, etiqueta in canales %}<option value="{{ valor }}">{{ etiqueta }}</option>{% endfor %}
         </select>
       </div>
       <div class="full">

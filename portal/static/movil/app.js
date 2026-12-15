@@ -19,6 +19,7 @@ const estado = {
   cerrarEntryId: null,
   cerrarArchivo: null,
   cerrarPreviewUrl: null,
+  evidenceObjectUrls: [],
 };
 
 function apiHeaders(includeJson = true) {
@@ -35,6 +36,7 @@ function apiHeaders(includeJson = true) {
 async function fetchApi(path, options = {}, includeJson = true) {
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
+    credentials: "omit",
     headers: {
       ...apiHeaders(includeJson),
       ...options.headers,
@@ -118,8 +120,13 @@ function crearElemento(etiqueta, clase, texto) {
 
 function crearCampo(etiqueta, valor) {
   const fila = crearElemento("div", "detalle-campo");
+  const texto = valor === null || valor === undefined ? "" : String(valor).trim();
+  if (!texto || texto === "—") {
+    fila.hidden = true;
+    return fila;
+  }
   const nombre = crearElemento("strong", "", `${etiqueta}:`);
-  fila.append(nombre, document.createTextNode(` ${valor ?? "—"}`));
+  fila.append(nombre, document.createTextNode(` ${texto}`));
   return fila;
 }
 
@@ -173,6 +180,7 @@ function pintarErrores(errors, prefijo) {
 }
 
 function limpiarSesion() {
+  liberarImagenesEvidencia();
   estado.token = null;
   estado.user = null;
   estado.compromisos = [];
@@ -191,6 +199,7 @@ async function cerrarSesion() {
     try {
       await fetch(`${API_BASE}/auth/logout/`, {
         method: "POST",
+        credentials: "omit",
         headers: { Authorization: `Bearer ${token}` },
       });
     } catch {
@@ -298,6 +307,10 @@ async function handleCambiarClave(event) {
     }
 
     if (response.ok && data.ok) {
+      if (data.token) {
+        estado.token = data.token;
+        localStorage.setItem(TOKEN_KEY, estado.token);
+      }
       document.getElementById("form-cambiar-clave").reset();
       mostrarToast(data.message || "Contraseña actualizada.");
       ir("pantalla-lista");
@@ -363,7 +376,7 @@ async function cargarCompromisos(reset = true) {
 
   try {
     const params = parametrosLista(estado.offset);
-    const { response, data } = await fetchApi(`/compromisos/?${params}`);
+    const { response, data } = await fetchApi(`/agenda/?${params}`);
     if (!response || !data) {
       return;
     }
@@ -397,7 +410,7 @@ async function actualizarResumen() {
 
   do {
     const params = parametrosLista(offset, 100);
-    const { response, data } = await fetchApi(`/compromisos/?${params}`);
+    const { response, data } = await fetchApi(`/agenda/?${params}`);
     if (!response || !data || !response.ok || !data.ok) {
       throw new Error(data?.message || "No fue posible cargar el resumen.");
     }
@@ -408,7 +421,13 @@ async function actualizarResumen() {
       if (compromiso.status !== "done" && compromiso.status !== "not_applicable") {
         abiertos += 1;
       }
-      if (compromiso.vencida) {
+      if (compromiso.priority) {
+      marcas.append(crearMarca("Prioritaria", "marca-por-vencer"));
+    }
+    if (compromiso.origin_period) {
+      meta.append(crearElemento("span", "", compromiso.origin_period));
+    }
+    if (compromiso.vencida) {
         vencidos += 1;
       } else if (compromiso.proxima_a_vencer) {
         porVencer += 1;
@@ -459,7 +478,7 @@ function renderCompromisos() {
     const tarjeta = document.createElement("button");
     tarjeta.className = "tarjeta-compromiso";
     tarjeta.type = "button";
-    tarjeta.addEventListener("click", () => verDetalle(compromiso.id));
+    tarjeta.addEventListener("click", () => verDetalle(compromiso.ruta || compromiso.id));
 
     const codigo = document.createElement("div");
     codigo.className = "codigo";
@@ -511,14 +530,51 @@ function crearImagenEvidencia(url, descripcion) {
   }
   const imagen = document.createElement("img");
   imagen.className = "detalle-imagen";
-  imagen.src = url;
   imagen.alt = descripcion;
   imagen.loading = "lazy";
   imagen.referrerPolicy = "no-referrer";
+  cargarImagenEvidencia(imagen, url);
   return imagen;
 }
 
+async function cargarImagenEvidencia(imagen, url) {
+  if (!estado.token) {
+    imagen.alt = `${imagen.alt} (sesión no disponible)`;
+    return;
+  }
+  try {
+    const response = await fetch(url, {
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${estado.token}` },
+    });
+    if (response.status === 401) {
+      limpiarSesion();
+      ir("pantalla-login");
+      return;
+    }
+    if (!response.ok) {
+      imagen.alt = `${imagen.alt} (no disponible)`;
+      return;
+    }
+    const objectUrl = URL.createObjectURL(await response.blob());
+    if (!imagen.isConnected) {
+      URL.revokeObjectURL(objectUrl);
+      return;
+    }
+    estado.evidenceObjectUrls.push(objectUrl);
+    imagen.src = objectUrl;
+  } catch {
+    imagen.alt = `${imagen.alt} (no se pudo cargar)`;
+  }
+}
+
+function liberarImagenesEvidencia() {
+  estado.evidenceObjectUrls.forEach((url) => URL.revokeObjectURL(url));
+  estado.evidenceObjectUrls = [];
+}
+
 function renderDetalle(detalle) {
+  liberarImagenesEvidencia();
   estado.detalle = detalle;
   document.getElementById("detalle-titulo").textContent =
     `${detalle.code || "Sin código"} – ${detalle.title || "Sin título"}`;
@@ -526,20 +582,15 @@ function renderDetalle(detalle) {
   const contenedor = document.getElementById("contenido-detalle");
   contenedor.replaceChildren();
 
-  const resumen = crearSeccion("Datos del compromiso");
+  const resumen = crearSeccion("Compromiso");
   resumen.append(
-    crearCampo("ID", detalle.id),
-    crearCampo("Código", detalle.code),
-    crearCampo("Título", detalle.title),
     crearCampo("Estado", detalle.status_label || detalle.status),
-    crearCampo("Fecha de solicitud", formatearFecha(detalle.request_date)),
     crearCampo("Fecha de compromiso", formatearFecha(detalle.due_date)),
-    crearCampo("Creado", formatearFechaHora(detalle.created_at)),
-    crearCampo("Actualizado", formatearFechaHora(detalle.updated_at)),
-    crearCampo("Realizado", formatearFechaHora(detalle.completed_at)),
     crearCampo("Responsable", detalle.responsible_name),
     crearCampo("Delegación", detalle.delegation_name),
-    crearCampo("Canal", detalle.channel),
+    crearCampo("Período de origen", detalle.origin_period),
+    crearCampo("Prioridad", detalle.vencida ? "Vencida" : detalle.priority ? "Prioritaria" : ""),
+    crearCampo("Fecha de solicitud", formatearFecha(detalle.request_date)),
     crearCampo("Solicitante", detalle.requester),
     crearCampo("Territorio", detalle.territory),
     crearCampo("Área de apoyo", detalle.support_area),
@@ -547,22 +598,21 @@ function renderDetalle(detalle) {
     crearCampo("Número de carta", detalle.letter_number),
     crearCampo("Teléfono de contacto", detalle.contact_phone),
     crearCampo("Organización", detalle.organization),
-    crearCampo("Vencido", detalle.vencida ? "Sí" : "No"),
-    crearCampo("Por vencer", detalle.proxima_a_vencer ? "Sí" : "No"),
-    crearCampo("Es tarea", detalle.es_tarea ? "Sí" : "No"),
   );
 
-  const codigo = crearElemento("div", "codigo-verificacion");
-  codigo.append(
-    crearElemento("span", "codigo-verificacion-etiqueta", "Código de verificación"),
-    crearElemento("strong", "", detalle.verification_code || "Sin código"),
-  );
-  const advertencia = crearElemento(
-    "p",
-    "codigo-verificacion-ayuda",
-    "Escribe este código en un papel y fotografíalo junto al trabajo.",
-  );
-  resumen.append(codigo, advertencia);
+  if (!detalle.es_tarea && detalle.verification_code) {
+    const codigo = crearElemento("div", "codigo-verificacion");
+    codigo.append(
+      crearElemento("span", "codigo-verificacion-etiqueta", "Código de verificación"),
+      crearElemento("strong", "", detalle.verification_code),
+    );
+    codigo.append(crearElemento(
+      "p",
+      "codigo-verificacion-ayuda",
+      "Incluye este código en la foto de respaldo.",
+    ));
+    resumen.append(codigo);
+  }
 
   if (detalle.proof_image_url) {
     const imagen = crearImagenEvidencia(detalle.proof_image_url, "Foto de respaldo del compromiso");
@@ -572,14 +622,29 @@ function renderDetalle(detalle) {
   }
   contenedor.append(resumen);
 
+  const acciones = crearElemento("div", "detalle-acciones");
+  if (detalle.puede_subir_evidencia && detalle.actividades?.length) {
+    const botonEvidencia = crearElemento("button", "btn primary block", "Subir evidencia");
+    botonEvidencia.type = "button";
+    botonEvidencia.addEventListener("click", () => abrirEvidencia(detalle.ruta || detalle.id));
+    acciones.append(botonEvidencia);
+  }
+  if (detalle.puede_cerrar) {
+    const botonCerrar = crearElemento("button", "btn primary block", "Cerrar compromiso");
+    botonCerrar.type = "button";
+    botonCerrar.addEventListener("click", () => abrirCerrar(detalle.id));
+    acciones.append(botonCerrar);
+  }
+  if (acciones.childElementCount) {
+    contenedor.append(acciones);
+  }
+
   if (detalle.es_tarea) {
     const aviso = crearElemento("div", "aviso aviso-informativo");
     aviso.textContent =
-      "Este compromiso pertenece a una tarea. Se cierra con la aprobación final de actividades.";
+      "Coordinación cerrará este compromiso desde el portal cuando apruebe todas las actividades.";
     contenedor.append(aviso);
-  }
-
-  if (!detalle.puede_cerrar) {
+  } else if (!detalle.puede_cerrar && detalle.motivo_no_cerrable) {
     const aviso = crearElemento("div", "aviso aviso-advertencia");
     aviso.textContent = detalle.motivo_no_cerrable || "No se puede cerrar este compromiso.";
     contenedor.append(aviso);
@@ -591,8 +656,8 @@ function renderDetalle(detalle) {
       const tarjeta = crearElemento("article", "detalle-item");
       tarjeta.append(
         crearElemento("h4", "", actividad.name || "Actividad sin nombre"),
-        crearCampo("Código", actividad.code),
-        crearCampo("Estado", actividad.status),
+        crearCampo("Código de verificación", actividad.code),
+        crearCampo("Estado", actividad.status_label || actividad.status),
         crearCampo("Fecha de ejecución", formatearFecha(actividad.execution_date)),
         crearCampo("Contacto", actividad.contact_name),
         crearCampo("Teléfono", actividad.contact_phone),
@@ -605,9 +670,8 @@ function renderDetalle(detalle) {
         evidencias.forEach((evidencia) => {
           const item = crearElemento("div", "evidencia-item");
           item.append(
-            crearCampo("Estado de revisión", evidencia.review_status),
-            crearCampo("Validada", evidencia.is_validated ? "Sí" : "No"),
-            crearCampo("Subida", formatearFechaHora(evidencia.created_at)),
+            crearCampo("Revisión", evidencia.review_status_label || evidencia.review_status),
+            crearCampo("Fecha de envío", formatearFechaHora(evidencia.created_at)),
           );
           const imagen = crearImagenEvidencia(
             evidencia.file_url,
@@ -628,27 +692,25 @@ function renderDetalle(detalle) {
   }
   contenedor.append(actividades);
 
-  const historial = crearSeccion("Historial");
   if (detalle.historial?.length) {
+    const historial = crearSeccion("Historial");
     detalle.historial.forEach((cambio) => {
       const item = crearElemento("article", "detalle-item");
       item.append(
         crearElemento("h4", "", cambio.kind_label || cambio.kind || "Cambio"),
         crearCampo("Desde", cambio.from_value),
         crearCampo("Hasta", cambio.to_value),
-        crearCampo("Responsable", cambio.changed_by),
+        crearCampo("Registrado por", cambio.changed_by),
         crearCampo("Fecha", formatearFechaHora(cambio.created_at)),
         crearCampo("Notas", cambio.notes),
       );
       historial.append(item);
     });
-  } else {
-    historial.append(crearElemento("p", "detalle-vacio", "Sin historial."));
+    contenedor.append(historial);
   }
-  contenedor.append(historial);
 
-  const comentarios = crearSeccion("Comentarios");
   if (detalle.comentarios?.length) {
+    const comentarios = crearSeccion("Comentarios");
     detalle.comentarios.forEach((comentario) => {
       const item = crearElemento("article", "detalle-item");
       item.append(
@@ -658,26 +720,7 @@ function renderDetalle(detalle) {
       );
       comentarios.append(item);
     });
-  } else {
-    comentarios.append(crearElemento("p", "detalle-vacio", "Sin comentarios."));
-  }
-  contenedor.append(comentarios);
-
-  const acciones = crearElemento("div", "detalle-acciones");
-  if (detalle.es_tarea) {
-    const botonEvidencia = crearElemento("button", "btn primary block", "Subir evidencia");
-    botonEvidencia.type = "button";
-    botonEvidencia.addEventListener("click", () => abrirEvidencia(detalle.id));
-    acciones.append(botonEvidencia);
-  }
-  if (detalle.puede_cerrar) {
-    const botonCerrar = crearElemento("button", "btn primary block", "Cerrar compromiso");
-    botonCerrar.type = "button";
-    botonCerrar.addEventListener("click", () => abrirCerrar(detalle.id));
-    acciones.append(botonCerrar);
-  }
-  if (acciones.childElementCount) {
-    contenedor.append(acciones);
+    contenedor.append(comentarios);
   }
 }
 
@@ -687,7 +730,7 @@ async function verDetalle(id) {
   ir("pantalla-detalle");
 
   try {
-    const { response, data } = await fetchApi(`/compromisos/${id}/`);
+    const { response, data } = await fetchApi(`/agenda/${id}/`);
     if (!response || !data) {
       return;
     }
@@ -835,7 +878,7 @@ async function abrirEvidencia(entryId) {
   ir("pantalla-evidencia");
 
   try {
-    const { response, data } = await fetchApi(`/compromisos/${entryId}/`);
+    const { response, data } = await fetchApi(`/agenda/${entryId}/`);
     if (!response || !data) {
       return;
     }
@@ -940,7 +983,7 @@ async function enviarEvidencia() {
     formData.append("foto", estado.evidenciaArchivo, "evidencia.jpg");
     formData.append("actividad_id", actividadId);
     const { response, data } = await fetchApi(
-      `/compromisos/${estado.evidenciaEntryId}/evidencia/`,
+      `/agenda/${estado.evidenciaEntryId}/evidencia/`,
       { method: "POST", body: formData },
       false,
     );

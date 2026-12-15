@@ -268,6 +268,8 @@ def razon_tubo(employee, period, *, tubos=None, delegation_id=None):
     if tubos is None:
         tubos = TubeEntry.alive.all()
     tubos = tubos.filter(tubos_del_periodo(period), source_task__deleted_at__isnull=True)
+    if period.status != "Cerrado":
+        tubos = tubos.exclude(channel=TubeEntry.Channel.LETTERS)
     if delegation_id is not None:
         tubos = tubos.filter(delegation_id=delegation_id)
     filas = list(

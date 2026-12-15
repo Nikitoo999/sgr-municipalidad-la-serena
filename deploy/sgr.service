@@ -10,6 +10,12 @@ EnvironmentFile=<RUTA_PROYECTO>/.env
 ExecStart=<RUTA_PROYECTO>/venv/bin/daphne config.asgi:application --bind 127.0.0.1 --port 8000
 Restart=always
 RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=<RUTA_MEDIA>
 
 [Install]
 WantedBy=multi-user.target

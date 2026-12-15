@@ -1,6 +1,7 @@
 import shutil
 import tempfile
 from datetime import date
+from pathlib import Path
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -93,13 +94,19 @@ class AgendaTests(TestCase):
         evidencia = Evidence.objects.get(activity=self.act)
         self.assertTrue(evidencia.file.name.startswith(f"evidencias/{self.t1.code}/"))
         self.act.refresh_from_db()
-        self.assertEqual(self.act.status, Activity.Status.DONE)
+        self.t1.refresh_from_db()
+        entry = TubeEntry.objects.get(source_task=self.t1)
+        self.assertEqual(self.act.status, Activity.Status.IN_PROGRESS)
+        self.assertEqual(self.t1.status, "En Progreso")
+        self.assertEqual(entry.status, TubeEntry.Status.IN_PROGRESS)
         self.client.logout()
         self.login("coord")
         response = self.client.post(reverse("evidence_validate", args=[evidencia.pk]) + "?modal=1",
                                     {"code": self.act.code})
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "portal/modal_done.html")
+        self.act.refresh_from_db()
+        self.assertEqual(self.act.status, Activity.Status.DONE)
 
     def test_subir_evidencia_rechaza_extension_no_permitida(self):
         self.login("ana")
@@ -108,6 +115,19 @@ class AgendaTests(TestCase):
         self.assertFalse(Evidence.objects.filter(activity=self.act).exists())
         self.act.refresh_from_db()
         self.assertEqual(self.act.status, Activity.Status.PENDING)
+
+    def test_pdf_con_extension_jpg_no_persiste(self):
+        self.login("ana")
+        document = Path(__file__).with_name("fixtures") / "ev4-documento.pdf"
+        upload = SimpleUploadedFile("respaldo.jpg", document.read_bytes(), content_type="image/jpeg")
+        before = {path for path in Path(MEDIA_TMP).rglob("*") if path.is_file()}
+        response = self.client.post(reverse("evidence_create", args=[self.act.pk]), {"file": upload}, follow=True)
+        messages = [str(message) for message in response.context["messages"]]
+        self.assertTrue(any("Envíe una imagen válida" in message for message in messages), messages)
+        self.act.refresh_from_db()
+        self.assertEqual(self.act.status, Activity.Status.PENDING)
+        self.assertFalse(Evidence.objects.filter(activity=self.act).exists())
+        self.assertEqual({path for path in Path(MEDIA_TMP).rglob("*") if path.is_file()}, before)
 
     def test_no_se_puede_subir_evidencia_a_otra_delegacion(self):
         otra = Activity.objects.create(task=self.t2, name="Ajena", execution_date=date(2026, 11, 6))
@@ -261,6 +281,7 @@ class AgendaTests(TestCase):
             self.assertContains(self.client.get(reverse("tube_detail", args=[entrada.pk])), "2 de 3 aprobadas")
             enviar("tube_close", entrada.pk)
             comprobar_resultados(origen, 2, 1)
+            self.login("superadmin")
             self.client.post(reverse("period_close"), {"periodo": origen.pk, "confirmar": "1"})
             self.assertEqual(PeriodTransfer.objects.filter(origin=origen, destination=destino, tube=entrada).count(), 1)
             entrada.refresh_from_db()

@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.test import SimpleTestCase, TestCase
 
 from operaciones.calculos import (
-    calcular_cumplimiento, logrado_por_item, puntaje_item, razon_logro, semaforo,
+    calcular_cumplimiento, logrado_por_item, puntaje_item, razon_logro, registros_contados, semaforo,
 )
 from operaciones.models import Activity,EmployeeFeedback, EmployeeDayOff, Evidence, Task, TubeEntry
 from portal.tests.helpers import ensure_roles, make_delegation, make_employee
@@ -18,6 +18,9 @@ class FormulasTests(SimpleTestCase):
 
     def test_tope_de_120_por_ciento(self):
         self.assertEqual(puntaje_item(razon_logro(200, 90), 25), Decimal("30.00"))
+        for razon, esperado in (("1.19", "119.00"), ("1.20", "120.00"), ("1.21", "120.00")):
+            with self.subTest(razon=razon):
+                self.assertEqual(puntaje_item(Decimal(razon), 100), Decimal(esperado))
 
     def test_meta_cero_cumple_si_hubo_algo(self):
         self.assertEqual(razon_logro(3, 0), Decimal("1"))
@@ -70,9 +73,23 @@ class CumplimientoTests(TestCase):
         self.assertEqual(logrado_por_item(self.ana, self.periodo), {self.item_a.pk: 1})
 
     def test_maximo_siete_actividades_por_dia(self):
-        for _ in range(9):
-            self.actividad(date(2026, 10, 5), self.item_a)
-        self.assertEqual(logrado_por_item(self.ana, self.periodo)[self.item_a.pk], 7)
+        dia = date(2026, 10, 5)
+        siguiente = date(2026, 10, 6)
+        for _ in range(6):
+            self.actividad(dia, self.item_a)
+        fila = (dia, self.item_a.pk)
+        self.assertEqual(registros_contados(self.ana, self.periodo), [fila] * 6)
+        self.actividad(dia, self.item_a)
+        self.assertEqual(registros_contados(self.ana, self.periodo), [fila] * 7)
+        octava = self.actividad(dia, self.item_b)
+        self.assertEqual(registros_contados(self.ana, self.periodo), [fila] * 7)
+        self.actividad(siguiente, self.item_b)
+        self.assertEqual(
+            registros_contados(self.ana, self.periodo),
+            [fila] * 7 + [(siguiente, self.item_b.pk)],
+        )
+        self.assertEqual(Activity.objects.filter(task=self.tarea).count(), 9)
+        self.assertTrue(Activity.objects.filter(pk=octava.pk).exists())
 
     def test_actividades_fuera_del_trimestre_no_cuentan(self):
         self.actividad(date(2026, 9, 30), self.item_a)

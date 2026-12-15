@@ -62,3 +62,23 @@ class ReportsViewTests(TestCase):
         
         self.assertIn(self.emp_gestor, empleados_en_ranking)
         self.assertNotIn(self.emp_delegado, empleados_en_ranking)
+
+    def test_ranking_usa_configuracion_de_cargo_evaluable(self):
+        posicion_no_evaluable = Position.objects.create(
+            code="CAR99", name="Cargo administrativo", is_evaluated=False,
+        )
+        employee = make_employee(
+            "no-evaluable",
+            "44.444.444-4",
+            self.delegation,
+            self.emp_gestor.role,
+        )
+        employee.position = posicion_no_evaluable
+        employee.save(update_fields=["position"])
+
+        self.client.force_login(self.admin_user.user)
+        response = self.client.get(reverse("reports"), {"period": self.period.pk})
+
+        self.assertEqual(response.status_code, 200)
+        ranked = [row["employee"] for row in response.context["ranking"]]
+        self.assertNotIn(employee, ranked)

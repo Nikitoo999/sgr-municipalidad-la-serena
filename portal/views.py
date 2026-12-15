@@ -12,7 +12,6 @@ from django.contrib.auth.models import User
 from django.contrib.auth.views import LoginView, LogoutView
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.sessions.models import Session
-from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
@@ -23,11 +22,14 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import TemplateView
 
 from .models import PasswordResetCode
+from .login_lockout import (
+    clear_login_failures,
+    is_login_locked_out,
+    record_failed_login,
+)
 
 logger = logging.getLogger(__name__)
 
-LOGIN_MAX_ATTEMPTS = 5
-LOGIN_LOCKOUT_WINDOW = 10 * 60
 CODE_RESEND_SECONDS = 45
 
 
@@ -126,7 +128,7 @@ class PortalLoginView(LoginView):
         # Bloqueo por intentos ANTES de autenticar: aunque la clave sea
         # correcta, una cuenta bloqueada no puede iniciar sesión.
         username = request.POST.get('username', '').strip()
-        if self._is_locked_out(username):
+        if is_login_locked_out(request, username):
             messages.error(
                 request,
                 'Has superado el límite de intentos. Espera 10 minutos antes de volver a intentar.'
@@ -137,13 +139,13 @@ class PortalLoginView(LoginView):
     def form_valid(self, form):
         user = form.get_user()
         if not user.is_active:
-            messages.warning(
+            record_failed_login(self.request, self.request.POST.get('username', ''))
+            messages.error(
                 self.request,
-                'Tu cuenta está inactiva. Comunícate con el coordinador o el delegado de tu delegación.'
+                'El usuario o la contraseña no son correctos.'
             )
             return redirect('login')
-        cache_key = self._cache_key(self.request.POST.get('username', ''))
-        cache.delete(cache_key)
+        clear_login_failures(self.request, self.request.POST.get('username', ''))
         auth_login(self.request, user)
         if hasattr(user, 'employee') and user.employee.must_change_password:
             return redirect('first_login_password_change')
@@ -151,21 +153,7 @@ class PortalLoginView(LoginView):
 
     def form_invalid(self, form):
         username = self.request.POST.get('username', '').strip()
-        password = self.request.POST.get('password', '')
-
-        user = self._find_user(username)
-        if user is not None and not user.is_active and user.check_password(password):
-            messages.warning(
-                self.request,
-                'Tu cuenta está inactiva. Comunícate con el coordinador o el delegado de tu delegación.'
-            )
-            return redirect('login')
-
-        cache_key = self._cache_key(username)
-        attempts = cache.get(cache_key, 0) + 1
-        cache.set(cache_key, attempts, LOGIN_LOCKOUT_WINDOW)
-
-        if attempts >= LOGIN_MAX_ATTEMPTS:
+        if record_failed_login(self.request, username):
             messages.error(
                 self.request,
                 'Has superado el límite de intentos. Espera 10 minutos antes de volver a intentar.'
@@ -174,27 +162,6 @@ class PortalLoginView(LoginView):
 
         messages.error(self.request, 'El usuario o la contraseña no son correctos.')
         return redirect('login')
-
-    def _is_locked_out(self, username):
-        return cache.get(self._cache_key(username), 0) >= LOGIN_MAX_ATTEMPTS
-
-    def _cache_key(self, username):
-        ip = self.request.META.get('REMOTE_ADDR', 'unknown')
-        return f'login_attempts:{ip}:{username.lower()}'
-
-    def _find_user(self, username):
-        if not username:
-            return None
-        if '@' in username:
-            try:
-                return User.objects.get(email__iexact=username)
-            except User.DoesNotExist:
-                return None
-        try:
-            return User.objects.get(username__iexact=username)
-        except User.DoesNotExist:
-            return None
-
 
 class PortalLogoutView(LogoutView):
     next_page = reverse_lazy('login')

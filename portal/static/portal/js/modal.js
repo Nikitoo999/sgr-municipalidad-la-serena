@@ -165,8 +165,14 @@
         closeFrameModal(false);
         break;
       case 'done':
+        var destination = current.opener.hasAttribute('data-modal-follow') && typeof data.url === 'string'
+          && new URL(data.url, window.location.href);
         closeFrameModal(true);
-        window.location.reload();
+        if (destination && destination.origin === window.location.origin) {
+          window.location.assign(destination.href);
+        } else {
+          window.location.reload();
+        }
         break;
     }
   });

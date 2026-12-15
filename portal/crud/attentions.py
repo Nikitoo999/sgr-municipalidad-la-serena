@@ -383,7 +383,10 @@ def attentions_listing_queryset(request, config, data=None):
         queryset = queryset.filter(requires_visit=params["visita"] == "si")
     queryset = _apply_date_range(queryset, params["desde"], params["hasta"])
     queryset = apply_search(queryset, config.search_fields, params["q"])
-    return order_attentions(queryset, params["orden"]), params
+    ordered = order_attentions(queryset, params["orden"])
+    if params["orden"] in ("", "numero"):
+        ordered = ordered.order_by("-priority", "number", "pk")
+    return ordered, params
 
 
 def list_querystring(params, **overrides):
@@ -794,6 +797,25 @@ class AttentionDetailView(_AttentionFormContext, CrudDetailView):
         context = super().get_context_data(**kwargs)
         context.update(self.attention_form_context(context["form"]))
         context.update(follow_up_context(self.request, self.object))
+        from ..tubes_views import tubos_del_alcance
+
+        derived = tubos_del_alcance(self.request).filter(source_attention=self.object).first()
+        context.update({
+            "derived_tube": derived,
+            "attention_period_origin": (
+                self.object.carried_to_period
+                if self.object.carried_to_period_id
+                else self.object.intake_period
+            ),
+            "can_derive": (
+                get_access(self.request).can("attentions", "edit")
+                and get_access(self.request).can("achievements", "create")
+                and self.object.status not in (
+                    Attention.AttentionStatus.RESOLVED,
+                    Attention.AttentionStatus.UNRESOLVED,
+                )
+            ),
+        })
         from .attention_extras import review_context
 
         context.update(review_context(

@@ -749,6 +749,10 @@ class TubeEntry(BaseModel):
         Task, on_delete=models.CASCADE, null=True, blank=True, editable=False,
         related_name="tube_entry", verbose_name="Tarea de origen",
     )
+    source_attention = models.OneToOneField(
+        Attention, on_delete=models.CASCADE, null=True, blank=True, editable=False,
+        related_name="tube_entry", verbose_name="Atención de origen",
+    )
     channel = models.CharField(
         max_length=12, choices=Channel.choices, default=Channel.DELEGATION, verbose_name="Canal",
     )
@@ -804,6 +808,21 @@ class TubeEntry(BaseModel):
     def code(self):
         """Código de la solicitud (TUB-00012)."""
         return f"TUB-{self.pk:05d}" if self.pk else ""
+
+    @property
+    def origin_period(self):
+        if self.intake_period_id:
+            return self.intake_period
+        if self.source_task_id:
+            return self.source_task.goal.period
+        return None
+
+    @property
+    def origin_period_label(self):
+        from .periodos import nombre_trimestre
+
+        period = self.origin_period
+        return period.name if period else nombre_trimestre(self.request_date)
 
     @property
     def has_contact(self):

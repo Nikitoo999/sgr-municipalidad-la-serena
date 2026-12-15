@@ -23,7 +23,7 @@ from django.utils import timezone
 
 from operaciones.models import (
     Activity, Attention, Benefit, Employee, Evidence,
-    Neighbor, Task, TaskReassignment,
+    Neighbor, Task, TaskReassignment, TubeEntry,
 )
 from sgr_core.models import (
     Achievement, AttentionSubtype, AttentionType, Delegation,
@@ -193,6 +193,7 @@ DEMO_EMPLOYEE_USERNAMES = {
     "diego.molina", "elena.campas", "gabriela.rojas", "hugo.pizarro",
     LIMITED_USER, BOSS_USER, "coordinador", "coordinador2", "delegado",
     "funcionario", "delegado.mar", "funcionario.mar", "ignacio.vera",
+    "camila.ortega", "valentina.soto",
 }
 
 
@@ -260,6 +261,7 @@ ATTENTIONS = [
 DEMO_POSITIONS = {
     "funcionario": "CAR02",        # Gestor Social (Centro)
     "funcionario.mar": "CAR03",    # Apoyo Administrativo (Avenida del Mar)
+    "valentina.soto": "CAR02",
     "limitado_demo": "CAR02",
     "diego.molina": "CAR04",       # Organizaciones Comunitarias
     "elena.campas": "CAR06",       # Gestión y Planificación
@@ -424,6 +426,94 @@ def _seed_movil_task(employee, delegation, goal, hoy):
             to_value=entry.get_status_display(),
             notes="Ingreso desde la demostración móvil.",
         )
+
+
+def _seed_compromiso_fase3(employee, delegation, hoy):
+    """Prepara un compromiso ficticio para demostrar el flujo web y móvil."""
+    from operaciones.tareas_tubos import guardar_tarea_en_tubo
+
+    periodo = Period.objects.filter(
+        status="En curso",
+        start_date__lte=hoy,
+        end_date__gte=hoy,
+        deleted_at__isnull=True,
+    ).order_by("-start_date", "-pk").first()
+    if periodo is None:
+        trimestre = (hoy.month - 1) // 3 + 1
+        primer_mes = (trimestre - 1) * 3 + 1
+        inicio = date(hoy.year, primer_mes, 1)
+        termino = (
+            date(hoy.year, 12, 31) if primer_mes == 10
+            else date(hoy.year, primer_mes + 3, 1) - timedelta(days=1)
+        )
+        periodo, _ = Period.objects.get_or_create(
+            name=f"DEMO T{trimestre} {hoy.year} Centro",
+            defaults={
+                "start_date": inicio,
+                "end_date": termino,
+                "quarter": trimestre,
+                "status": "En curso",
+                "activated_at": timezone.now(),
+            },
+        )
+    if periodo.status != "En curso" or periodo.start_date > hoy or periodo.end_date < hoy:
+        trimestre = (hoy.month - 1) // 3 + 1
+        primer_mes = (trimestre - 1) * 3 + 1
+        periodo.start_date = date(hoy.year, primer_mes, 1)
+        periodo.end_date = (
+            date(hoy.year, 12, 31) if primer_mes == 10
+            else date(hoy.year, primer_mes + 3, 1) - timedelta(days=1)
+        )
+        periodo.quarter = trimestre
+        periodo.status = "En curso"
+        periodo.activated_at = timezone.now()
+        periodo.save(update_fields=[
+            "start_date", "end_date", "quarter", "status", "activated_at", "updated_at",
+        ])
+
+    meta, _ = InstitutionalGoal.objects.get_or_create(
+        name="Espacios públicos iluminados y seguros",
+        period=periodo,
+        delegation=delegation,
+        defaults={
+            "description": "Mejorar la iluminación y seguridad de plazas del sector.",
+            "weight": "100.00",
+        },
+    )
+    titulo = "Mejoramiento de luminarias en la plaza del sector Centro"
+    vence = min(periodo.end_date, hoy + timedelta(days=5))
+    tarea, creada = Task.objects.get_or_create(
+        title=titulo,
+        goal=meta,
+        defaults={
+            "description": "Inspeccionar los equipos y coordinar su reposición.",
+            "due_date": vence,
+            "status": "Pendiente",
+            "assigned_to": employee,
+        },
+    )
+    if not creada and tarea.assigned_to_id != employee.pk:
+        tarea.assigned_to = employee
+        tarea.save(update_fields=["assigned_to", "updated_at"])
+
+    item = ProjectItem.objects.filter(code="MTX02", deleted_at__isnull=True).first()
+    actividad, _ = Activity.objects.get_or_create(
+        task=tarea,
+        name="Inspección de luminarias y registro del trabajo",
+        defaults={
+            "execution_date": hoy,
+            "item": item,
+            "contact_name": "Directiva vecinal de demostración",
+            "contact_phone": "+56 9 1111 2222",
+        },
+    )
+    if actividad.item_id is None and item is not None:
+        actividad.item = item
+        actividad.save(update_fields=["item", "updated_at"])
+
+    guardar_tarea_en_tubo(tarea)
+    entrada = TubeEntry.objects.get(source_task=tarea)
+    return periodo, meta, tarea, actividad, entrada
 
 
 def _assign_demo_positions():
@@ -836,6 +926,14 @@ class Command(BaseCommand):
             goals["Atención territorial y operativos"],
             hoy,
         )
+        demo_employee(
+            demo_user("camila.ortega", "Camila", "Ortega Rivas"),
+            "10.000.120-8", "Centro", "ROL02", autorizadas=("Centro",),
+        )
+        funcionaria_flujo = demo_employee(
+            demo_user("valentina.soto", "Valentina", "Soto Araya"),
+            "10.000.121-6", "Centro", "ROL04",
+        )
 
         # Al menos un delegado y un funcionario en DEL02 (Avenida del Mar).
         demo_employee(
@@ -920,6 +1018,9 @@ class Command(BaseCommand):
         call_command("seed_metas_cargos", stdout=StringIO())
         _assign_demo_positions()
         _suggest_subtype_items()
+        demo_period, demo_goal, demo_task, demo_activity, demo_entry = _seed_compromiso_fase3(
+            funcionaria_flujo, delegs["Centro"], hoy,
+        )
         _seed_demo_directiva(delegs["Centro"])
         _seed_demo_tubos(delegs, hoy)
         _corregir_ruts_demo()
@@ -928,9 +1029,15 @@ class Command(BaseCommand):
         self.stdout.write(f"  Administrador:  {ADMIN_USER} / {DEMO_PASSWORD}")
         self.stdout.write(f"  Usuario limitado (delegación Centro): {LIMITED_USER} / {DEMO_PASSWORD}")
         self.stdout.write(f"  Jefatura (delegación Centro): {BOSS_USER} / {DEMO_PASSWORD}")
+        self.stdout.write(f"  Coordinadora demostración: camila.ortega@example.test / {DEMO_PASSWORD}")
+        self.stdout.write(f"  Funcionaria demostración: valentina.soto@example.test / {DEMO_PASSWORD}")
+        self.stdout.write(
+            f"  Compromiso Fase 3: {demo_entry.code} · {demo_task.title} "
+            f"({demo_period.name}; meta {demo_goal.name}; actividad {demo_activity.code})"
+        )
         self.stdout.write("  Usuarios demo de acceso (example.test):")
         for demo in (
             "superadmin", "coordinador", "coordinador2", "delegado", "delegado.mar",
-            "funcionario", "funcionario.mar", "ignacio.vera",
+            "funcionario", "funcionario.mar", "ignacio.vera", "camila.ortega", "valentina.soto",
         ):
             self.stdout.write(f"    {demo}@example.test / {DEMO_PASSWORD}")

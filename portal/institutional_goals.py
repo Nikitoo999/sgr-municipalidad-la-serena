@@ -9,6 +9,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.forms import BaseInlineFormSet, inlineformset_factory
 from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView
 
@@ -16,6 +17,7 @@ from sgr_core.models import Delegation, InstitutionalGoal, MeasurementItem, Peri
 
 from . import access
 from .audit import audit
+from .modal import ModalFormMixin, is_modal
 from .period_context import active_period
 
 
@@ -35,6 +37,7 @@ class GoalForm(forms.ModelForm):
     class Meta:
         model = InstitutionalGoal
         fields = ("name", "description", "weight", "period", "delegation")
+        widgets = {"description": forms.Textarea(attrs={"rows": 3})}
 
     def __init__(self, *args, request, **kwargs):
         super().__init__(*args, **kwargs)
@@ -44,6 +47,8 @@ class GoalForm(forms.ModelForm):
         if role.scope != "all":
             delegations = delegations.filter(pk__in=[d.pk for d in access.allowed_delegations(request.user)])
         self.fields["delegation"].queryset = delegations
+        for field in self.fields.values():
+            field.widget.attrs.setdefault("class", "in")
         if self.instance.pk:
             for name in ("period", "delegation"):
                 self.fields.pop(name)
@@ -55,6 +60,11 @@ class MeasurementForm(forms.ModelForm):
     class Meta:
         model = MeasurementItem
         fields = ("name", "unit_of_measure", "baseline", "target_value")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            field.widget.attrs.setdefault("class", "in")
 
 
 class MeasurementFormSet(BaseInlineFormSet):
@@ -70,7 +80,7 @@ Measurements = inlineformset_factory(
 )
 
 
-class InstitutionalGoalView(LoginRequiredMixin, access.ModulePermissionMixin, TemplateView):
+class InstitutionalGoalView(ModalFormMixin, LoginRequiredMixin, access.ModulePermissionMixin, TemplateView):
     template_name = "portal/institutional_goal.html"
     module = "goals"
     action = "view"
@@ -92,7 +102,11 @@ class InstitutionalGoalView(LoginRequiredMixin, access.ModulePermissionMixin, Te
         return get_object_or_404(scoped_goals(self.request), pk=self.kwargs["pk"])
 
     def _forms(self, goal, data=None):
-        form = GoalForm(data, instance=goal, request=self.request, initial={"period": active_period(self.request)})
+        initial = {"period": active_period(self.request)}
+        if not goal.pk:
+            key = self.request.GET.get("delegacion")
+            initial["delegation"] = next((d for d in access.allowed_delegations(self.request.user) if str(d.pk) == key), None)
+        form = GoalForm(data, instance=goal, request=self.request, initial=initial)
         items = Measurements(data, instance=goal, queryset=MeasurementItem.alive.all(), prefix="items")
         return form, items
 
@@ -140,5 +154,7 @@ class InstitutionalGoalView(LoginRequiredMixin, access.ModulePermissionMixin, Te
                 items.save()
                 audit(request, self.action, module=self.module, object_repr=goal.name)
                 messages.success(request, "Meta guardada.")
+                if self.operation == "create" and is_modal(request):
+                    return redirect(f"{reverse('goals')}?periodo={goal.period_id}&delegacion={goal.delegation_id}")
                 return redirect("institutional_goal_detail", pk=goal.pk)
         return self.render_to_response(self.get_context_data(goal=goal, form=form, items=items), status=400)

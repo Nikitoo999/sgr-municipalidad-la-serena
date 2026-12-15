@@ -9,6 +9,7 @@ from .agenda_views import (
     AgendaView,
     EvidenceCreateView,
     EvidenceValidateView,
+    TaskCreateView,
     TaskReassignView,
     KanbanRedirectView,
     KanbanTaskStatusChangeRedirectView,
@@ -21,8 +22,8 @@ from .compliance_views import ComplianceView, DayOffCreateView, FeedbackCreateVi
 from .audit_views import AuditLogView
 from .notices_views import AlertReviewView, NoticesMarkReadView, NoticesView
 from .tubes_views import (
-    TubeCloseView, TubeCommentView, TubeCreateView, TubeDetailView, TubeListView,
-    TubeReassignView, TubeRescheduleView, TubeStatusView,
+    LetterTubeCreateView, LetterTubeListView, TubeCloseView, TubeCommentView, TubeCreateView, TubeDetailView, TubeListView,
+    TubeFollowUpView, TubeReassignView, TubeRescheduleView, TubeStatusView,
 )
 from .api import urls as api_urls
 from .reports_views import ReportsChartsView, ReportsView
@@ -88,6 +89,7 @@ urlpatterns = [
     path('metas-institucionales/<int:pk>/editar/', InstitutionalGoalView.as_view(action="edit", operation="edit"), name='institutional_goal_edit'),
     path('metas-institucionales/<int:pk>/desactivar/', InstitutionalGoalView.as_view(action="delete", operation="disable"), name='institutional_goal_disable'),
     path('agenda-tareas/', AgendaView.as_view(), name='tasks'),
+    path('agenda-tareas/nueva/', TaskCreateView.as_view(), name='task_create'),
     path('agenda-tareas/actividades/<int:activity_id>/evidencia/', EvidenceCreateView.as_view(), name='evidence_create'),
     path('agenda-tareas/evidencias/<int:evidence_id>/validar/', EvidenceValidateView.as_view(), name='evidence_validate'),
     path('agenda-tareas/<int:task_id>/reasignar/', TaskReassignView.as_view(), name='task_reassign'),
@@ -109,11 +111,14 @@ urlpatterns = [
     path('cumplimiento/<int:employee_id>/comentarios/nuevo/', FeedbackCreateView.as_view(), name='feedback_create'),
     path('cumplimiento/<int:employee_id>/dias-libres/nuevo/', DayOffCreateView.as_view(), name='day_off_create'),
     path('cumplimiento/tubos/', TubeListView.as_view(), name='tubes'),
+    path('cumplimiento/cartas/', LetterTubeListView.as_view(), name='letters_tube'),
+    path('cumplimiento/cartas/nueva/', LetterTubeCreateView.as_view(), name='letters_tube_create'),
     path('avisos/', NoticesView.as_view(), name='notices'),
     path('auditoria/', AuditLogView.as_view(), name='audit_log'),
     path('avisos/marcar-leidos/', NoticesMarkReadView.as_view(), name='notices_mark_read'),
     path('avisos/alerta-revisada/', AlertReviewView.as_view(), name='alert_review'),
     path('cumplimiento/tubos/nuevo/', TubeCreateView.as_view(), name='tube_create'),
+    path('cumplimiento/tubos/<int:entry_id>/seguimiento/', TubeFollowUpView.as_view(), name='tube_follow_up'),
     path('cumplimiento/tubos/<int:entry_id>/estado/', TubeStatusView.as_view(), name='tube_status'),
     path('cumplimiento/tubos/<int:entry_id>/cerrar/', TubeCloseView.as_view(), name='tube_close'),
     path('cumplimiento/tubos/<int:entry_id>/', TubeDetailView.as_view(), name='tube_detail'),

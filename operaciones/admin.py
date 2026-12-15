@@ -6,7 +6,7 @@ from .models import (
     EmployeeDayOff, EmployeeFeedback, TubeEntry,
 )
 
-from portal.access import AdminScopedMixin
+from portal.access import AdminScopedMixin, can_access_letters
 from .tareas_tubos import guardar_tarea_en_tubo, vincular_tubo
 
 
@@ -100,7 +100,9 @@ class TaskAdmin(AdminScopedMixin, admin.ModelAdmin):
         if change:
             super().save_model(request, obj, form, change)
             entry, _ = vincular_tubo(obj, request.user, buscar_migracion_anterior=True)
-            entry.title, entry.due_date, entry.responsible = obj.title, obj.due_date, obj.assigned_to
+            if entry.channel != TubeEntry.Channel.LETTERS:
+                entry.title = obj.title
+            entry.due_date, entry.responsible = obj.due_date, obj.assigned_to
             entry.save(update_fields=["title", "due_date", "responsible", "updated_at"])
         else:
             guardar_tarea_en_tubo(obj, request.user)
@@ -185,11 +187,29 @@ class EmployeeFeedbackAdmin(admin.ModelAdmin):
 @admin.register(TubeEntry)
 class TubeEntryAdmin(admin.ModelAdmin):
     list_display = ('code', 'title', 'channel', 'delegation', 'responsible', 'status', 'request_date')
-    list_filter = ('channel', 'status', 'delegation', 'origin')
+    list_filter = ('status', 'delegation', 'origin')
     search_fields = ('title', 'requester', 'letter_number', 'verification_code')
     list_select_related = ('delegation', 'responsible__user')
     ordering = ('-request_date',)
-    readonly_fields = ('verification_code', 'created_at', 'updated_at')
+    readonly_fields = ('channel', 'verification_code', 'created_at', 'updated_at')
+
+    def get_queryset(self, request):
+        from django.db.models import Q
+        from portal.tubes_views import letters_tubos_del_alcance, tubos_del_alcance
+
+        visible = Q(pk__in=tubos_del_alcance(request))
+        if can_access_letters(request.user):
+            visible |= Q(pk__in=letters_tubos_del_alcance(request))
+        return super().get_queryset(request).filter(visible)
+
+    def save_model(self, request, obj, form, change):
+        from portal.tubes_views import tube_delegations
+
+        if (obj.delegation_id not in {d.pk for d in tube_delegations(request.user)}
+                or obj.channel == TubeEntry.Channel.LETTERS and not can_access_letters(request.user)
+                or obj.responsible_id and obj.responsible.delegation_id != obj.delegation_id):
+            raise PermissionDenied
+        super().save_model(request, obj, form, change)
 
     def get_readonly_fields(self, request, obj=None):
         if obj and obj.source_task_id:

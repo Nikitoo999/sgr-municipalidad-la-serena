@@ -1,21 +1,47 @@
 {% extends 'portal/base.html' %}
 {% load static %}
 {% block title %}{{ goal.name|default:"Nueva meta institucional" }}{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'portal/css/crud.css' %}">{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'portal/css/crud.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'portal/css/goals.css' %}">
+{% endblock %}
 {% block content %}
 <nav class="crumbs" aria-label="Ruta"><a href="{% url 'goals' %}{% if goal.pk %}?periodo={{ goal.period_id }}{% endif %}">Metas institucionales</a></nav>
 <div class="titlebar"><h1>{{ goal.name|default:"Nueva meta institucional" }}</h1></div>
 {% if form %}
-<form method="post" class="card goal-form">
+<form method="post" class="card fgrid" id="crudForm"{% if form.errors or items.total_error_count %} data-has-errors="1"{% endif %}>
   {% csrf_token %}
-  {{ form.as_p }}
-  <fieldset>
+  {% for error in form.non_field_errors %}<p class="err" role="alert">{{ error }}</p>{% endfor %}
+  <div class="grid">
+    {% include 'portal/crud/_field.html' with field=form.name css='full' %}
+    {% if form.delegation %}{% include 'portal/crud/_field.html' with field=form.delegation %}{% endif %}
+    {% if form.period %}{% include 'portal/crud/_field.html' with field=form.period %}{% endif %}
+    {% include 'portal/crud/_field.html' with field=form.weight %}
+    {% include 'portal/crud/_field.html' with field=form.description css='full' %}
+  </div>
+  <fieldset class="goal-indicators">
     <legend>Indicadores de medición</legend>
     {{ items.management_form }}
-    {{ items.non_form_errors }}
-    {% for item in items %}{{ item.as_p }}{% endfor %}
+    {% for error in items.non_form_errors %}<p class="err" role="alert">{{ error }}</p>{% endfor %}
+    {% for item in items %}
+    <details class="goal-indicator"{% if item.instance.pk or item.errors %} open{% endif %}>
+      <summary>{{ item.instance.name|default:"Agregar indicador" }}</summary>
+      {% for hidden in item.hidden_fields %}{{ hidden }}{{ hidden.errors }}{% endfor %}
+      {% for error in item.non_field_errors %}<p class="err" role="alert">{{ error }}</p>{% endfor %}
+      <div class="grid">
+        {% include 'portal/crud/_field.html' with field=item.name %}
+        {% include 'portal/crud/_field.html' with field=item.unit_of_measure %}
+        {% include 'portal/crud/_field.html' with field=item.baseline %}
+        {% include 'portal/crud/_field.html' with field=item.target_value %}
+        {% if item.DELETE %}<label class="checkrow full">{{ item.DELETE }}<span>Eliminar indicador</span></label>{% endif %}
+      </div>
+    </details>
+    {% endfor %}
   </fieldset>
-  <button class="btn primary" type="submit">Guardar meta</button>
+  <div class="formfoot">
+    <a class="btn ghost" id="cancelBtn" href="{% if goal.pk %}{% url 'institutional_goal_detail' goal.pk %}{% else %}{% url 'goals' %}{% endif %}">Cancelar</a>
+    <button class="btn primary" type="submit">Guardar meta</button>
+  </div>
 </form>
 {% else %}
 <section class="card">

@@ -1,18 +1,35 @@
 
 import re
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 from django.contrib.auth.hashers import check_password
 from django.contrib.auth.models import User
 from django.core import mail
-from django.core.cache import cache
-from django.test import TestCase, Client, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from portal.models import PasswordResetCode
 from portal.tests.utils import TEST_STORAGES
+from portal.login_lockout import cache as login_lockout_cache
+
+
+class PasswordResetCodeValidityTests(SimpleTestCase):
+    def test_limites_de_vigencia_uso_e_intentos(self):
+        expires = datetime(2026, 10, 5, 15, tzinfo=UTC)
+        margin = timedelta(microseconds=1)
+        variants = (
+            ("antes", expires - margin, None, 4, True),
+            ("igual", expires, None, 4, True),
+            ("después", expires + margin, None, 4, False),
+            ("usado", expires - margin, expires - margin, 4, False),
+            ("agotado", expires - margin, None, 5, False),
+        )
+        for name, now, used_at, attempts, expected in variants:
+            with self.subTest(name=name), mock.patch("portal.models.timezone.now", return_value=now):
+                code = PasswordResetCode(expires_at=expires, used_at=used_at, attempts=attempts, max_attempts=5)
+                self.assertIs(code.is_valid(), expected)
 
 
 @override_settings(
@@ -22,7 +39,7 @@ from portal.tests.utils import TEST_STORAGES
 class LoginTests(TestCase):
     def setUp(self):
         self.client = Client()
-        cache.clear()  # Evita que contadores de intentos de otros tests afecten este
+        login_lockout_cache.clear()  # Aísla los contadores de intentos entre pruebas.
         self.user = User.objects.create_user(
             username='admin_demo',
             email='admin_demo@ejemplo.cl',
@@ -75,7 +92,7 @@ class LoginTests(TestCase):
         # No debe revelar si el usuario existe
         self.assertNotIn('usuario no existe', ' '.join(messages).lower())
 
-    # --- Cuenta inactiva: mensaje específico ---
+    # --- Cuenta inactiva: respuesta genérica ---
     def test_login_cuenta_inactiva(self):
         resp = self.client.post(reverse('login'), {
             'username': 'inactivo_demo',
@@ -83,24 +100,22 @@ class LoginTests(TestCase):
         }, follow=True)
         self.assertEqual(resp.status_code, 200)
         messages = [str(m) for m in resp.context['messages']]
-        self.assertIn(
-            'Tu cuenta está inactiva. Comunícate con el coordinador o el delegado de tu delegación.',
-            messages
-        )
+        self.assertIn('El usuario o la contraseña no son correctos.', messages)
+        self.assertNotIn('inactiva', ' '.join(messages).lower())
 
     # --- Bloqueo por intentos ---
     def test_login_bloqueo_por_intentos(self):
-        # 5 intentos fallidos
-        for i in range(5):
-            resp = self.client.post(reverse('login'), {
-                'username': 'admin_demo',
-                'password': 'clave_mala'
-            }, follow=True)
-        messages = [str(m) for m in resp.context['messages']]
-        self.assertIn(
-            'Has superado el límite de intentos. Espera 10 minutos antes de volver a intentar.',
-            messages
-        )
+        rejected = "El usuario o la contraseña no son correctos."
+        blocked = "Has superado el límite de intentos. Espera 10 minutos antes de volver a intentar."
+        for attempt in range(1, 6):
+            with self.subTest(attempt=attempt):
+                resp = self.client.post(reverse("login"), {
+                    "username": self.user.username,
+                    "password": "clave_mala",
+                }, follow=True)
+                self.assertEqual([str(message) for message in resp.context["messages"]],
+                                 [blocked if attempt == 5 else rejected])
+                self.assertNotIn("_auth_user_id", self.client.session)
 
     # --- Bloqueo vigente aunque la clave sea correcta ---
     def test_login_bloqueo_con_clave_correcta_rechazado(self):
@@ -120,6 +135,46 @@ class LoginTests(TestCase):
             messages
         )
         self.assertIsNone(self.client.session.get('_auth_user_id'))
+
+    def test_login_bloqueo_compartido_api_a_web(self):
+        for _ in range(4):
+            self.client.post(
+                "/api/v1/auth/login/",
+                {"username": "admin_demo", "password": "clave_mala"},
+                content_type="application/json",
+            )
+
+        response = self.client.post(
+            reverse("login"),
+            {"username": "admin_demo@ejemplo.cl", "password": "clave_mala"},
+            follow=True,
+        )
+        messages = [str(message) for message in response.context["messages"]]
+        self.assertIn(
+            "Has superado el límite de intentos. Espera 10 minutos antes de volver a intentar.",
+            messages,
+        )
+        self.assertIsNone(self.client.session.get("_auth_user_id"))
+
+    def test_login_web_conserva_proteccion_csrf(self):
+        client = Client(enforce_csrf_checks=True)
+        url = reverse("login")
+        page = client.get(url)
+        self.assertEqual(page.status_code, 200)
+        csrf_token = client.cookies["csrftoken"].value
+
+        rejected = client.post(url, {
+            "username": "admin_demo",
+            "password": "Demo2026!",
+        })
+        self.assertEqual(rejected.status_code, 403)
+
+        accepted = client.post(
+            url,
+            {"username": "admin_demo", "password": "Demo2026!"},
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(accepted.status_code, 302)
 
     # --- next seguro ---
     def test_login_next_seguro(self):

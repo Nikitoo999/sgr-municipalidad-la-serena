@@ -35,11 +35,16 @@ confirmarlo; los que no apliquen se indican explícitamente.
 - [ ] CSRF en todos los POST; ninguna acción destructiva por GET.
 - [ ] Sin hashes ni contraseñas en exportaciones; autoescape sin `|safe`
       injustificado; sin SQL crudo.
-- [ ] `DEBUG`, `ALLOWED_HOSTS` y `SECRET_KEY` solo por `.env`.
+- [ ] `DEBUG=False`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` y
+      `DJANGO_SECRET_KEY` de producción están en el gestor de secretos; sin
+      `DJANGO_SECRET_KEY` la app falla al iniciar en producción.
 - [ ] Errores sin trazas para el usuario; cabeceras `X-Frame-Options` y `nosniff`;
       cookie de sesión `HttpOnly`.
-- [ ] `SESSION_COOKIE_SECURE` y `SECURE_SSL_REDIRECT` desactivados mientras el
-      servidor sea HTTP (se activan al pasar a HTTPS).
+- [ ] HTTPS termina en un proxy confiable; cookies seguras, redirección HTTPS y
+      HSTS se validan con `check --deploy`. Activar HSTS para subdominios o
+      preload solo después de comprobar el dominio completo.
+- [ ] Nginx no publica `MEDIA_ROOT`; las rutas de evidencias pasan por la vista
+      autenticada y respetan el alcance por delegación.
 
 ## Datos de la entrega
 
