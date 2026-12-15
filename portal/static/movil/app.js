@@ -26,9 +26,7 @@ const estado = {
   periodo: "",
   detalleConsulta: null,
   detalle: null,
-  evidenciaEntryId: null,
-  evidenciaArchivo: null,
-  evidenciaPreviewUrl: null,
+  envioEvidencia: null,
   cerrarEntryId: null,
   cerrarArchivo: null,
   cerrarPreviewUrl: null,
@@ -77,6 +75,7 @@ async function fetchApi(path, options = {}, includeJson = true) {
 }
 
 function ir(idPantalla) {
+  if (idPantalla !== "pantalla-evidencia") liberarEnvioEvidencia();
   document.querySelectorAll(".pantalla").forEach((pantalla) => {
     pantalla.classList.toggle("active", pantalla.id === idPantalla);
   });
@@ -549,7 +548,7 @@ function renderCompromisos() {
       abrir.append(flecha);
     }
     tarjeta.append(abrir);
-    if (compromiso.puede_registrar_actividad || (compromiso.puede_subir_evidencia && compromiso.tiene_actividades)) {
+    if (compromiso.puede_registrar_actividad || compromiso.puede_adjuntar_foto) {
       const acciones = crearElemento("div", "agenda-card-actions");
       if (compromiso.puede_registrar_actividad) {
         const alta = crearElemento("button", "btn primary", "");
@@ -558,15 +557,18 @@ function renderCompromisos() {
         alta.addEventListener("click", () => verDetalle(id, "actividad"));
         acciones.append(alta);
       }
-      if (compromiso.puede_subir_evidencia && compromiso.tiene_actividades) {
+      if (compromiso.puede_adjuntar_foto) {
         const foto = crearElemento("button", "btn agenda-camera");
         foto.type = "button";
-        foto.setAttribute("aria-label", "Subir evidencia");
-        foto.append(iconoAgenda("camera"));
+        foto.setAttribute("aria-label", "Cámara: adjuntar fotografía");
+        foto.append(iconoAgenda("camera"), crearElemento("span", "", "Cámara"));
         foto.addEventListener("click", () => verDetalle(id, "evidencia"));
         acciones.append(foto);
       }
       tarjeta.append(acciones);
+    }
+    if (!compromiso.puede_adjuntar_foto && compromiso.motivo_no_adjuntar_foto) {
+      tarjeta.append(crearElemento("p", "agenda-card-restriccion", compromiso.motivo_no_adjuntar_foto));
     }
     fragmento.append(tarjeta);
   }
@@ -631,11 +633,8 @@ function liberarImagenesEvidencia() {
   estado.evidenceObjectUrls = [];
 }
 
-function formularioActividad(detalle) {
-  const meta = detalle.alta_actividad;
-  const panel = crearElemento("details", "detalle-item");
-  panel.append(crearElemento("summary", "btn primary block", "Registrar actividad"));
-  const form = crearElemento("form", "alta-actividad");
+function camposActividad(meta) {
+  const campos = document.createDocumentFragment();
   for (const [name,label,type] of [
     ["name","Nombre de la actividad","text"], ["execution_date","Fecha de ejecución","date"],
     ["item","Ítem de la matriz","select"], ["contact_name","Nombre del contacto","text"],
@@ -651,14 +650,23 @@ function formularioActividad(detalle) {
     if (type==="date") input.value=meta.fecha;
     input.required = name==="name" || name==="execution_date";
     field.append(input);
-    form.append(field);
+    campos.append(field);
   }
+  campos.append(crearElemento("p", "meta", "Completa el contacto y teléfono si el indicador los requiere."));
+  return campos;
+}
+
+function formularioActividad(detalle) {
+  const meta = detalle.alta_actividad;
+  const panel = crearElemento("details", "detalle-item");
+  panel.append(crearElemento("summary", "btn primary block", "Registrar actividad"));
+  const form = crearElemento("form", "alta-actividad");
   const error=crearElemento("p","estado-error");
   error.hidden = true;
   error.setAttribute("role","alert");
   const submit=crearElemento("button","btn primary block","Guardar actividad");
   submit.type="submit";
-  form.append(crearElemento("p","meta","Completa el contacto y teléfono si el indicador los requiere."),error,submit);
+  form.append(camposActividad(meta), error, submit);
   form.onsubmit=async event=>{
     event.preventDefault();
     if (submit.disabled) return;
@@ -731,11 +739,13 @@ function renderDetalle(detalle) {
 
   if (detalle.alta_actividad) contenedor.append(formularioActividad(detalle));
   const acciones = crearElemento("div", "detalle-acciones");
-  if (detalle.puede_subir_evidencia && detalle.actividades?.length) {
-    const botonEvidencia = crearElemento("button", "btn primary block", "Subir evidencia");
+  if (detalle.puede_adjuntar_foto) {
+    const botonEvidencia = crearElemento("button", "btn primary block", "Adjuntar fotografía");
     botonEvidencia.type = "button";
-    botonEvidencia.addEventListener("click", () => abrirEvidencia(detalle.ruta || detalle.id));
+    botonEvidencia.addEventListener("click", () => abrirEvidencia(detalle));
     acciones.append(botonEvidencia);
+  } else if (detalle.motivo_no_adjuntar_foto) {
+    acciones.append(crearElemento("p", "aviso aviso-informativo", detalle.motivo_no_adjuntar_foto));
   }
   if (detalle.puede_cerrar) {
     const botonCerrar = crearElemento("button", "btn primary block", "Cerrar compromiso");
@@ -851,8 +861,8 @@ async function verDetalle(id, accion) {
         form.closest("details").open = true;
         form.scrollIntoView({ block: "start" });
       }
-    } else if (accion === "evidencia" && data.puede_subir_evidencia && data.actividades?.length) {
-      await abrirEvidencia(data.ruta || data.id);
+    } else if (accion === "evidencia" && data.puede_adjuntar_foto) {
+      abrirEvidencia(data);
     }
   } catch (error) {
     if (!consulta.signal.aborted) contenedor.replaceChildren(crearElemento("p", "estado-error", error.message));
@@ -890,8 +900,8 @@ function canvasToBlob(canvas, quality) {
 }
 
 async function comprimirImagen(file) {
-  if (!["image/jpeg", "image/png"].includes(file.type)) {
-    throw new Error("Solo se permiten imágenes JPEG o PNG.");
+  if (file.type && !file.type.startsWith("image/")) {
+    throw new Error("Selecciona un archivo de imagen.");
   }
 
   const imagen = await cargarCanvasImagen(file);
@@ -930,211 +940,209 @@ async function comprimirImagen(file) {
   throw new Error("No fue posible reducir la imagen por debajo de 1,8 MB.");
 }
 
-function actualizarPreview(tipo, blob) {
-  const preview = document.getElementById(`${tipo}-preview`);
-  const urlAnterior = tipo === "evidencia"
-    ? estado.evidenciaPreviewUrl
-    : estado.cerrarPreviewUrl;
-  if (urlAnterior) {
-    URL.revokeObjectURL(urlAnterior);
-  }
-
-  const url = URL.createObjectURL(blob);
-  if (tipo === "evidencia") {
-    estado.evidenciaPreviewUrl = url;
-  } else {
-    estado.cerrarPreviewUrl = url;
-  }
-
-  const imagen = document.createElement("img");
-  imagen.className = "foto-preview";
-  imagen.src = url;
-  imagen.alt = "Vista previa de la foto seleccionada";
-  preview.replaceChildren(imagen);
-}
-
-async function prepararFoto(tipo, file) {
-  const inputId = `${tipo}-foto`;
-  const errorId = `${tipo}-foto-err`;
-  const progresoId = `${tipo}-progreso`;
-  const botonId = `${tipo}-btn-enviar`;
-
-  ocultarErrorCampo(inputId, errorId);
-  ocultarErrorEnvio(`${tipo}-global-err`);
-  if (!file) {
-    return;
-  }
-
-  const boton = document.getElementById(botonId);
+async function prepararFotoCierre(file) {
+  ocultarErrorCampo("cerrar-foto", "cerrar-foto-err");
+  ocultarErrorEnvio("cerrar-global-err");
+  if (!file) return;
+  const boton = document.getElementById("cerrar-btn-enviar");
   boton.disabled = true;
-  mostrarProgreso(progresoId, "Procesando foto...");
-
+  mostrarProgreso("cerrar-progreso", "Procesando foto...");
   try {
     const blob = await comprimirImagen(file);
-    if (tipo === "evidencia") {
-      estado.evidenciaArchivo = blob;
-    } else {
-      estado.cerrarArchivo = blob;
-    }
-    actualizarPreview(tipo, blob);
-    mostrarProgreso(
-      progresoId,
-      `Foto lista (${Math.ceil(blob.size / 1024)} KB).`,
-    );
+    estado.cerrarArchivo = blob;
+    if (estado.cerrarPreviewUrl) URL.revokeObjectURL(estado.cerrarPreviewUrl);
+    estado.cerrarPreviewUrl = URL.createObjectURL(blob);
+    const imagen = crearElemento("img", "foto-preview");
+    imagen.src = estado.cerrarPreviewUrl;
+    imagen.alt = "Vista previa de la foto seleccionada";
+    document.getElementById("cerrar-preview").replaceChildren(imagen);
+    mostrarProgreso("cerrar-progreso", `Foto lista (${Math.ceil(blob.size / 1024)} KB).`);
   } catch (error) {
-    mostrarErrorCampo(inputId, errorId, error.message);
+    ocultarProgreso("cerrar-progreso");
+    mostrarErrorCampo("cerrar-foto", "cerrar-foto-err", error.message);
   } finally {
     boton.disabled = false;
   }
 }
 
-async function abrirEvidencia(entryId) {
-  estado.evidenciaEntryId = entryId;
-  estado.evidenciaArchivo = null;
+function liberarEnvioEvidencia() {
+  if (estado.envioEvidencia?.preview) URL.revokeObjectURL(estado.envioEvidencia.preview);
+  estado.envioEvidencia = null;
+}
+
+function claveEnvioEvidencia() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function abrirEvidencia(detalle) {
+  liberarEnvioEvidencia();
   const contenedor = document.getElementById("contenido-evidencia");
-  contenedor.replaceChildren(crearElemento("p", "estado-carga", "Cargando actividades..."));
-  ir("pantalla-evidencia");
+  const flujo = { foto: null, preview: "", intento: null, procesando: false, enviando: false, seleccion: 0 };
+  estado.envioEvidencia = flujo;
+  const form = crearElemento("form", "evidencia-form");
+  const campo = crearElemento("label", "evidencia-campo", "Actividad");
+  const select = crearElemento("select", "in");
+  select.id = "evidencia-actividad_id";
+  for (const actividad of detalle.actividades || []) {
+    const nombre = `${actividad.code} · ${actividad.name}`;
+    const option = new Option(actividad.admite_evidencia ? nombre : `${nombre} · evidencia en revisión o aprobada`, actividad.id);
+    option.disabled = !actividad.admite_evidencia;
+    select.append(option);
+  }
+  if (detalle.alta_actividad) select.append(new Option("Registrar una actividad nueva", "nueva"));
+  select.value = Array.from(select.options).find(option => !option.disabled)?.value || "";
+  campo.append(select);
 
-  try {
-    const { response, data } = await fetchApi(`/agenda/${entryId}/`);
-    if (!response || !data) {
-      return;
-    }
-    if (!response.ok || !data.ok) {
-      throw new Error(data.message || "No fue posible cargar las actividades.");
-    }
+  const nueva = crearElemento("fieldset", "alta-actividad evidencia-nueva");
+  if (detalle.alta_actividad) {
+    nueva.append(crearElemento("legend", "", "Datos de la actividad"), camposActividad(detalle.alta_actividad));
+  }
 
-    const actividades = data.actividades || [];
-    contenedor.replaceChildren();
-    contenedor.append(crearElemento("h2", "pantalla-titulo", "Subir evidencia"));
-
-    const campoActividad = crearElemento("div", "field");
-    campoActividad.append(crearElemento("label", "fl", "Actividad"));
-    const select = document.createElement("select");
-    select.id = "evidencia-actividad_id";
-    select.className = "in";
-    if (!actividades.length) {
-      select.disabled = true;
-      select.append(new Option("No hay actividades", ""));
-    } else {
-      actividades.forEach((actividad) => {
-        select.append(new Option(actividad.name, String(actividad.id)));
-      });
-    }
-    const errorActividad = crearElemento("div", "err");
-    errorActividad.id = "evidencia-actividad_id-err";
-    errorActividad.hidden = true;
-    campoActividad.append(select, errorActividad);
-    contenedor.append(campoActividad);
-
-    const campoFoto = crearElemento("div", "field");
-    campoFoto.append(crearElemento("label", "fl", "Foto"));
-    const inputFoto = document.createElement("input");
-    inputFoto.id = "evidencia-foto";
-    inputFoto.type = "file";
-    inputFoto.accept = "image/jpeg,image/png";
-    inputFoto.capture = "environment";
-    inputFoto.className = "in";
-    const errorFoto = crearElemento("div", "err");
-    errorFoto.id = "evidencia-foto-err";
-    errorFoto.hidden = true;
-    const preview = crearElemento("div", "foto-preview");
-    preview.id = "evidencia-preview";
-    campoFoto.replaceChildren(
-      campoFoto.firstChild,
-      inputFoto,
-      preview,
-      errorFoto,
-    );
-    contenedor.append(campoFoto);
-
-    const progreso = crearElemento("div", "estado-progreso");
-    progreso.id = "evidencia-progreso";
-    progreso.hidden = true;
-    const errorGlobal = crearElemento("div", "err-global");
-    errorGlobal.id = "evidencia-global-err";
-    errorGlobal.hidden = true;
-    const boton = crearElemento("button", "btn primary block", "Subir evidencia");
-    boton.id = "evidencia-btn-enviar";
+  const botonesFoto = crearElemento("div", "evidencia-fuentes");
+  const tomar = crearElemento("button", "btn soft", "Tomar fotografía");
+  const elegir = crearElemento("button", "btn soft", "Seleccionar desde galería");
+  const camara = crearElemento("input", "");
+  const galeria = crearElemento("input", "");
+  camara.id = "evidencia-camara";
+  galeria.id = "evidencia-galeria";
+  camara.setAttribute("capture", "environment");
+  for (const [input, boton] of [[camara, tomar], [galeria, elegir]]) {
+    input.type = "file";
+    input.accept = "image/*";
+    input.hidden = true;
     boton.type = "button";
-    boton.disabled = !actividades.length;
-    contenedor.append(progreso, errorGlobal, boton);
-
-    inputFoto.addEventListener("change", () => {
-      prepararFoto("evidencia", inputFoto.files[0]);
+    boton.addEventListener("click", () => {
+      input.value = "";
+      input.click();
     });
-    boton.addEventListener("click", enviarEvidencia);
-  } catch (error) {
-    contenedor.replaceChildren(crearElemento("p", "estado-error", error.message));
-  }
-}
-
-async function enviarEvidencia() {
-  const boton = document.getElementById("evidencia-btn-enviar");
-  const actividadId = document.getElementById("evidencia-actividad_id").value;
-  ocultarErrorCampo("evidencia-actividad_id", "evidencia-actividad_id-err");
-  ocultarErrorCampo("evidencia-foto", "evidencia-foto-err");
-  ocultarErrorEnvio("evidencia-global-err");
-
-  if (!actividadId) {
-    mostrarErrorCampo(
-      "evidencia-actividad_id",
-      "evidencia-actividad_id-err",
-      "Selecciona una actividad.",
-    );
-    return;
-  }
-  if (!estado.evidenciaArchivo) {
-    mostrarErrorCampo(
-      "evidencia-foto",
-      "evidencia-foto-err",
-      "Selecciona una foto.",
-    );
-    return;
+    input.addEventListener("change", () => procesarFoto(input.files[0]));
+    botonesFoto.append(boton, input);
   }
 
-  boton.disabled = true;
-  mostrarProgreso("evidencia-progreso", "Subiendo evidencia...");
+  const preview = crearElemento("div", "foto-preview evidencia-preview");
+  preview.id = "evidencia-preview";
+  const quitar = crearElemento("button", "btn ghost", "Quitar fotografía");
+  quitar.type = "button";
+  const status = crearElemento("p", "estado-progreso");
+  status.setAttribute("role", "status");
+  const error = crearElemento("p", "estado-error");
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  const enviar = crearElemento("button", "btn primary block", "Enviar a revisión");
+  enviar.id = "evidencia-btn-enviar";
+  enviar.type = "submit";
+  const volver = document.getElementById("btn-volver-evidencia");
+  volver.disabled = false;
+  form.append(campo, nueva, botonesFoto, preview, quitar, status, error, enviar);
+  contenedor.replaceChildren(form);
 
-  try {
-    const formData = new FormData();
-    formData.append("foto", estado.evidenciaArchivo, "evidencia.jpg");
-    formData.append("actividad_id", actividadId);
-    const { response, data } = await fetchApi(
-      `/agenda/${estado.evidenciaEntryId}/evidencia/`,
-      { method: "POST", body: formData },
-      false,
-    );
-    if (!response || !data) {
-      return;
-    }
-    if (!response.ok || !data.ok) {
-      if (data.errors) {
-        pintarErrores(data.errors, "evidencia");
+  function actualizarControles() {
+    const bloqueado = flujo.enviando || Boolean(flujo.intento);
+    select.disabled = bloqueado;
+    nueva.hidden = select.value !== "nueva";
+    nueva.disabled = bloqueado || nueva.hidden;
+    tomar.disabled = elegir.disabled = bloqueado;
+    quitar.hidden = !flujo.foto && !flujo.procesando;
+    quitar.disabled = bloqueado;
+    enviar.disabled = flujo.enviando || flujo.procesando || !flujo.foto || !select.value;
+    enviar.textContent = flujo.enviando ? "Enviando…" : flujo.intento ? "Reintentar envío" : "Enviar a revisión";
+    volver.disabled = flujo.enviando;
+  }
+
+  function limpiarFoto() {
+    flujo.seleccion += 1;
+    flujo.procesando = false;
+    flujo.foto = null;
+    if (flujo.preview) URL.revokeObjectURL(flujo.preview);
+    flujo.preview = "";
+    preview.replaceChildren();
+    status.hidden = true;
+    error.hidden = true;
+  }
+
+  async function procesarFoto(archivo) {
+    if (!archivo || flujo.intento) return;
+    limpiarFoto();
+    const seleccion = flujo.seleccion;
+    flujo.procesando = true;
+    status.textContent = "Procesando fotografía…";
+    status.hidden = false;
+    actualizarControles();
+    try {
+      const foto = await comprimirImagen(archivo);
+      if (flujo.seleccion !== seleccion || estado.envioEvidencia !== flujo) return;
+      flujo.foto = foto;
+      flujo.preview = URL.createObjectURL(foto);
+      const imagen = crearElemento("img", "foto-preview");
+      imagen.src = flujo.preview;
+      imagen.alt = "Vista previa de la fotografía para revisión";
+      preview.replaceChildren(imagen);
+      status.textContent = `Fotografía lista (${Math.ceil(foto.size / 1024)} KB). Puedes quitarla o elegir otra.`;
+    } catch (e) {
+      if (flujo.seleccion !== seleccion || estado.envioEvidencia !== flujo) return;
+      status.hidden = true;
+      error.textContent = `${e.message} Prueba con una imagen JPEG o PNG.`;
+      error.hidden = false;
+    } finally {
+      if (flujo.seleccion === seleccion && estado.envioEvidencia === flujo) {
+        flujo.procesando = false;
+        actualizarControles();
       }
-      throw new Error(data.message || "No fue posible subir la evidencia.");
     }
-
-    mostrarToast(data.message || "Evidencia subida.");
-    estado.evidenciaArchivo = null;
-    ir("pantalla-lista");
-    await cargarCompromisos(true);
-  } catch (error) {
-    if (error instanceof TypeError) {
-      mostrarErrorEnvio(
-        "evidencia-global-err",
-        "Error de red. La foto se conservó.",
-        enviarEvidencia,
-      );
-    } else {
-      mostrarErrorGlobal("evidencia-global-err", error.message);
-    }
-  } finally {
-    boton.disabled = false;
-    ocultarProgreso("evidencia-progreso");
   }
-}
 
+  quitar.addEventListener("click", () => {
+    limpiarFoto();
+    actualizarControles();
+  });
+  select.addEventListener("change", actualizarControles);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (flujo.enviando || flujo.procesando || !flujo.foto || !select.value) return;
+    if (!flujo.intento) {
+      const fields = Object.fromEntries(new FormData(form));
+      const payload = new FormData();
+      payload.append("foto", flujo.foto, "evidencia.jpg");
+      payload.append("envio_id", claveEnvioEvidencia());
+      if (select.value === "nueva") payload.append("actividad_nueva", JSON.stringify(fields));
+      else payload.append("actividad_id", select.value);
+      flujo.intento = payload;
+    }
+
+    flujo.enviando = true;
+    error.hidden = true;
+    status.hidden = false;
+    status.textContent = "Enviando fotografía a revisión…";
+    actualizarControles();
+    try {
+      const id = detalle.ruta || detalle.id;
+      const { response, data } = await fetchApi(
+        `/agenda/${id}/evidencia/`, { method: "POST", body: flujo.intento }, false,
+      );
+      if (estado.envioEvidencia !== flujo) return;
+      if (!response.ok || !data?.ok) {
+        if (response.status >= 500 || !data) throw new Error("No se pudo confirmar el envío. Reintenta con esta misma fotografía.");
+        flujo.intento = null;
+        const fotoError = data.errors?.foto;
+        throw new Error(fotoError ? textoErrorCampo(fotoError) : data.message || "No fue posible enviar la fotografía.");
+      }
+      mostrarToast(data.message || "Fotografía enviada a revisión.");
+      ir("pantalla-lista");
+      await cargarCompromisos(true);
+    } catch (e) {
+      if (estado.envioEvidencia !== flujo) return;
+      status.hidden = true;
+      error.textContent = e instanceof TypeError ? "Se interrumpió la conexión. La fotografía se conservó; puedes reintentar." : e.message;
+      error.hidden = false;
+    } finally {
+      flujo.enviando = false;
+      if (estado.envioEvidencia === flujo) actualizarControles();
+    }
+  });
+  actualizarControles();
+  ir("pantalla-evidencia");
+}
 function abrirCerrar(entryId) {
   estado.cerrarEntryId = entryId;
   estado.cerrarArchivo = null;
@@ -1182,7 +1190,7 @@ function abrirCerrar(entryId) {
   boton.type = "button";
 
   contenedor.append(campoCodigo, campoFoto, progreso, errorGlobal, boton);
-  foto.addEventListener("change", () => prepararFoto("cerrar", foto.files[0]));
+  foto.addEventListener("change", () => prepararFotoCierre(foto.files[0]));
   boton.addEventListener("click", enviarCierre);
   ir("pantalla-cerrar");
 }

@@ -4,11 +4,11 @@
  * NUNCA cachea respuestas de /api/.
  */
 
-const CACHE_NAME = "sgr-movil-v11";
+const CACHE_NAME = "sgr-movil-v12";
 const SHELL_URLS = [
   "/static/portal/css/sgr.css?v=14",
-  "/static/movil/styles.css?v=8",
-  "/static/movil/app.js?v=11",
+  "/static/movil/styles.css?v=9",
+  "/static/movil/app.js?v=12",
   "/static/portal/img/logo_muni.png",
   "/static/movil/icons/icon-192.png",
   "/static/movil/icons/icon-512.png",

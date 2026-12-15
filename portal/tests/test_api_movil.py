@@ -1,5 +1,6 @@
 """Pruebas del contrato y controles de seguridad de la API móvil."""
 
+import json
 import time
 from datetime import date, timedelta
 from io import BytesIO
@@ -312,6 +313,103 @@ class ApiMovilEvidenceTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.token = response.json()["token"]
 
+    def test_agenda_ofrece_camara_para_tub_y_tar_sin_actividades(self):
+        goal = self.entry.source_task.goal
+        task = Task.objects.create(
+            goal=goal, title="Tarea nueva", due_date=goal.period.end_date, assigned_to=self.employee,
+        )
+        entry = TubeEntry.objects.create(
+            source_task=task, delegation=task.goal.delegation, responsible=self.employee,
+            title=task.title, requester="Agenda municipal", request_date=goal.period.start_date,
+        )
+        unlinked = Task.objects.create(
+            goal=goal, title="Tarea anterior sin tubo", due_date=goal.period.end_date, assigned_to=self.employee,
+        )
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {self.token}"}
+        lista = self.client.get("/api/v1/agenda/", {"periodo": goal.period_id}, **auth).json()["results"]
+        for code, path in [(entry.code, str(entry.pk)), (unlinked.code, f"tareas/{unlinked.pk}")]:
+            with self.subTest(code=code):
+                row = next(row for row in lista if row["code"] == code)
+                self.assertFalse(row["tiene_actividades"])
+                self.assertTrue(row["puede_adjuntar_foto"])
+                detail = self.client.get(f"/api/v1/agenda/{path}/", **auth).json()
+                self.assertEqual(detail["actividades"], [])
+                self.assertTrue(detail["puede_adjuntar_foto"])
+                self.assertIn("alta_actividad", detail)
+
+    def test_alta_con_foto_es_atomica_y_reintento_devuelve_la_misma_evidencia(self):
+        task = Task.objects.create(
+            goal=self.entry.source_task.goal, title="Inspección fotográfica",
+            due_date=self.entry.source_task.due_date, assigned_to=self.employee,
+        )
+        url = f"/api/v1/agenda/tareas/{task.pk}/evidencia/"
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {self.token}"}
+        fields = {"name": "Visita", "execution_date": timezone.localdate().isoformat()}
+        key = "a" * 32
+        payload = {"actividad_nueva": json.dumps(fields), "envio_id": key}
+
+        invalid = self.client.post(url, {**payload, "foto": SimpleUploadedFile("no.png", b"texto")}, **auth)
+        self.assertEqual(invalid.status_code, 400)
+        self.assertFalse(task.activities.exists())
+        invalid = self.client.post(url, {
+            **payload, "actividad_nueva": json.dumps({**fields, "name": ""}), "foto": png_upload(),
+        }, **auth)
+        self.assertEqual(invalid.status_code, 400)
+        self.assertFalse(task.activities.exists())
+
+        first = self.client.post(url, {**payload, "foto": png_upload()}, **auth)
+        self.assertEqual(first.status_code, 200, first.content)
+        replay = self.client.post(url, {**payload, "foto": png_upload()}, **auth)
+        self.assertEqual(replay.status_code, 200, replay.content)
+        self.assertEqual(replay.json()["evidencia_id"], first.json()["evidencia_id"])
+        activity = task.activities.get()
+        evidence = activity.evidences.get()
+        self.assertEqual(evidence.review_status, Evidence._meta.get_field("review_status").get_default())
+        self.assertFalse(evidence.is_validated)
+        self.assertIsNone(activity.approved_on)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "En Progreso")
+        self.assertEqual(task.tube_entry.status, TubeEntry.Status.IN_PROGRESS)
+
+    def test_adjuntar_a_actividad_existente_preserva_permisos_y_cierre(self):
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {self.token}"}
+        task = self.entry.source_task
+        activity = Activity.objects.create(task=task, name="Otra visita", execution_date=timezone.localdate())
+        url = f"/api/v1/agenda/{self.entry.pk}/evidencia/"
+        fields = {"actividad_id": activity.pk, "envio_id": "b" * 32}
+        self.assertEqual(self.client.post(url, {**fields, "foto": png_upload()}, **auth).status_code, 200)
+        self.assertEqual(activity.evidences.count(), 1)
+        self.assertEqual(self.client.post(url, {**fields, "envio_id": "c" * 32, "foto": png_upload()}, **auth).status_code, 409)
+        task.status = "Completada"
+        task.save(update_fields=["status"])
+        detail = self.client.get(f"/api/v1/agenda/{self.entry.pk}/", **auth).json()
+        self.assertFalse(detail["puede_adjuntar_foto"])
+        self.assertTrue(detail["motivo_no_adjuntar_foto"])
+        self.assertEqual(self.client.post(url, {**fields, "envio_id": "d" * 32, "foto": png_upload()}, **auth).status_code, 409)
+        other = make_employee("otro_fotografo", "21.111.111-1", self.employee.delegation, self.employee.role)
+        task.assigned_to = other
+        task.save(update_fields=["assigned_to"])
+        result = self.client.post(f"/api/v1/agenda/tareas/{task.pk}/evidencia/", {**fields, "foto": png_upload()}, **auth)
+        self.assertIn(result.status_code, (403, 404))
+        self.assertEqual(activity.evidences.count(), 1)
+
+    def test_alta_con_foto_rechaza_fecha_en_periodo_cerrado(self):
+        today = timezone.localdate()
+        Period.objects.create(
+            name="Fecha de ejecución cerrada", start_date=today, end_date=today,
+            quarter=(today.month - 1) // 3 + 1, status="Cerrado",
+        )
+        task = self.entry.source_task
+        previous = task.activities.count()
+        result = self.client.post(f"/api/v1/agenda/{self.entry.pk}/evidencia/", {
+            "actividad_nueva": json.dumps({"name": "Visita", "execution_date": today.isoformat()}),
+            "envio_id": "e" * 32,
+            "foto": png_upload(),
+        }, HTTP_AUTHORIZATION=f"Bearer {self.token}")
+        self.assertEqual(result.status_code, 400)
+        self.assertIn("período cerrado", result.json()["message"])
+        self.assertEqual(task.activities.count(), previous)
+
     def test_alta_movil_y_cierre(self):
         from django.utils import timezone
         task = self.entry.source_task
@@ -417,6 +515,13 @@ class ApiMovilEvidenceTests(TestCase):
         )
         self.entry.source_task.assigned_to = otro
         self.entry.source_task.save(update_fields=["assigned_to"])
+
+        for route in ("agenda", "compromisos"):
+            with self.subTest(route=route):
+                listed = self.client.get(f"/api/v1/{route}/", HTTP_AUTHORIZATION=f"Bearer {self.token}")
+                self.assertNotIn(self.entry.pk, [row["id"] for row in listed.json()["results"]])
+                detail = self.client.get(f"/api/v1/{route}/{self.entry.pk}/", HTTP_AUTHORIZATION=f"Bearer {self.token}")
+                self.assertEqual(detail.status_code, 404)
 
         response = self.client.post(
             f"/api/v1/compromisos/{self.entry.pk}/evidencia/",

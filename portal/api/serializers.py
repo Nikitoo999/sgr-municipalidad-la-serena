@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 from django.db.models import Prefetch
 from django.utils import timezone
 
-from operaciones.models import Activity, Evidence, TubeEntry
+from operaciones.models import Activity, Evidence, ReviewStatus, TubeEntry
 from portal.api.files import evidence_storage_name
 
 
@@ -91,7 +91,9 @@ def serialize_entry(entry, include_activities=False, include_history=False, incl
         "request_date": None if private else _iso_date(entry.request_date),
         "origin_period": task.goal.period.name if task else entry.origin_period_label,
         "priority": entry.priority,
-        "puede_subir_evidencia": can_submit and abierta,
+        "puede_subir_evidencia": can_submit and abierta and (
+            not entry.source_task_id or entry.source_task.status != "Completada"
+        ),
         "created_at": _iso_datetime(entry.created_at),
         "updated_at": _iso_datetime(entry.updated_at),
         "completed_at": _iso_datetime(entry.completed_at),
@@ -104,6 +106,7 @@ def serialize_entry(entry, include_activities=False, include_history=False, incl
             if entry.proof_image and not private else None
         ),
         "es_tarea": bool(entry.source_task_id),
+        "tarea_completada": bool(entry.source_task_id and entry.source_task.status == "Completada"),
         "puede_cerrar": puede_cerrar,
         "motivo_no_cerrable": motivo_no_cerrable,
         "vencida": vencida,
@@ -169,6 +172,10 @@ def serialize_activities(task_id, base_path):
             "execution_date": _iso_date(a.execution_date),
             "contact_name": a.contact_name,
             "contact_phone": a.contact_phone,
+            "admite_evidencia": not any(
+                ev.review_status in (ReviewStatus.PENDING, ReviewStatus.APPROVED)
+                for ev in a.evidences.all()
+            ),
             "evidencias": [
                 {
                     "id": evidence.pk,
