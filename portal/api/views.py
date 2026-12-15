@@ -1,6 +1,8 @@
 """Vistas de la API móvil (JSON) para compromisos, evidencias y cierre."""
 
 import json
+import re
+from pathlib import PurePath
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -14,14 +16,14 @@ from django.utils import timezone
 from portal.access import get_access
 from portal.alerts import notices_for
 from portal.api.files import evidence_storage_name, protected_file_response
-from portal.api.policies import can_read_task_evidence, can_submit_task_evidence, letter_task_scope
-from portal.tubes_views import locked_tube, tubos_del_alcance, selected_tube_delegation, task_activities, tube_delegations
+from portal.api.policies import can_read_task_evidence, can_submit_task_evidence, mobile_tube_scope
+from portal.tubes_views import locked_tube, selected_tube_delegation, task_activities, tube_delegations
 from portal.agenda_views import ActivityForm, items_de_la_tarea, tareas_del_alcance
 from operaciones.tareas_tubos import vincular_tubo
 from portal.period_context import active_period, available_periods, operational_records, requested_period
 from operaciones.periodos import TUBO_ABIERTO, tubos_visibles_en
 from portal.api.serializers import AGENDA_STATUSES, serialize_agenda_task, serialize_entry
-from operaciones.models import Activity, Evidence, Task, TubeEntry
+from operaciones.models import Activity, Evidence, ReviewStatus, Task, TubeEntry
 from operaciones.tareas_tubos import EvidenceSubmissionConflict, guardar_evidencia_actividad
 from portal.validators import validate_image_file
 
@@ -82,14 +84,7 @@ class CompromisoListView(View):
         if not get_access(request).can("achievements", "view"):
             return _err("No tienes permiso para consultar compromisos.", code="sin_permiso", status=403)
 
-        qs = tubos_del_alcance(request)
-        if self.agenda:
-            if get_access(request).role.scope == "own_records":
-                qs = qs.filter(
-                    Q(source_task__assigned_to__user=request.user)
-                    | Q(source_task__isnull=True, responsible__user=request.user),
-                )
-            qs = TubeEntry.alive.filter(Q(pk__in=qs) | Q(pk__in=letter_task_scope(request)))
+        qs = mobile_tube_scope(request, agenda=self.agenda)
         try:
             selected = selected_tube_delegation(request, tube_delegations(request.user))
         except PermissionDenied:
@@ -135,8 +130,19 @@ class CompromisoListView(View):
                 "periodo": period.pk if period else None,
                 "periodos": list(available_periods().values("id", "name")),
             }
-            qs = qs.annotate(tiene_actividades=Exists(Activity.alive.filter(task_id=OuterRef("source_task_id"))))
+            activities = Activity.alive.exclude(
+                Exists(Evidence.alive.filter(
+                    activity_id=OuterRef("pk"), review_status__in=(ReviewStatus.PENDING, ReviewStatus.APPROVED),
+                ))
+            )
+            creatable = tareas_del_alcance(request) if get_access(request).can("tasks", "create") else Task.alive.none()
+            qs = qs.annotate(
+                actividad_elegible=Exists(activities.filter(task_id=OuterRef("source_task_id"))),
+                tiene_actividades=Exists(Activity.alive.filter(task_id=OuterRef("source_task_id"))),
+                admite_alta=Exists(creatable.filter(pk=OuterRef("source_task_id"))),
+            )
             unlinked = unlinked.select_related("goal__period", "goal__delegation", "assigned_to__user").annotate(
+                actividad_elegible=Exists(activities.filter(task_id=OuterRef("pk"))),
                 tiene_actividades=Exists(Activity.alive.filter(task_id=OuterRef("pk"))),
             )
 
@@ -197,15 +203,13 @@ class CompromisoListView(View):
                 task = entry.source_task
                 can_submit = bool(task) and can_submit_task_evidence(request, task)
                 data = serialize_entry(entry, can_edit=can_edit, can_submit=can_submit)
-                data["puede_registrar_actividad"] = data["puede_subir_evidencia"] and info.can("tasks", "create")
                 data["tiene_actividades"] = entry.tiene_actividades
-                return data
+                return _evidence_actions(data, entry.admite_alta, entry.actividad_elegible)
 
             def task_data(task):
                 data = serialize_agenda_task(task, can_submit=can_submit_task_evidence(request, task))
-                data["puede_registrar_actividad"] = data["puede_subir_evidencia"] and info.can("tasks", "create")
                 data["tiene_actividades"] = task.tiene_actividades
-                return data
+                return _evidence_actions(data, info.can("tasks", "create"), task.actividad_elegible)
 
         if self.agenda and unlinked.exists():
             total += unlinked.count()
@@ -260,13 +264,34 @@ class CompromisoDetailView(View):
 
 
 def _activity_options(request, task, data):
-    if (task and data.get("puede_subir_evidencia") and get_access(request).can("tasks", "create")
-            and tareas_del_alcance(request).filter(pk=task.pk).exists()):
+    can_create = (
+        task is not None and data["puede_subir_evidencia"] and get_access(request).can("tasks", "create")
+        and tareas_del_alcance(request).filter(pk=task.pk).exists()
+    )
+    if can_create:
         data["alta_actividad"] = {
             "task": task.pk,
             "fecha": timezone.localdate().isoformat(),
             "items": list(items_de_la_tarea(task).values("id", "name", "code")),
         }
+    eligible = any(activity["admite_evidencia"] for activity in data.get("actividades", ()))
+    return _evidence_actions(data, can_create, eligible)
+
+
+def _evidence_actions(data, can_create, has_eligible_activity):
+    can_submit = data["puede_subir_evidencia"]
+    data["puede_registrar_actividad"] = can_submit and can_create
+    data["puede_adjuntar_foto"] = can_submit and (can_create or has_eligible_activity)
+    if not data["puede_adjuntar_foto"]:
+        if data["status"] not in TUBO_ABIERTO or data.get("tarea_completada"):
+            reason = "El compromiso no está abierto para recibir fotografías."
+        elif not data["es_tarea"]:
+            reason = "Esta gestión necesita una tarea de Agenda asociada para recibir evidencias."
+        elif not can_submit:
+            reason = "Tu perfil no tiene permiso para adjuntar fotografías a esta tarea."
+        else:
+            reason = "No hay actividades disponibles para adjuntar fotos y tu perfil no puede registrar nuevas."
+        data["motivo_no_adjuntar_foto"] = reason
     return data
 
 
@@ -284,7 +309,7 @@ class MobileActivityView(View):
         task = tareas_del_alcance(request).select_for_update().filter(pk=task_id).first()
         if not task or not can_submit_task_evidence(request, task):
             return _err("Tarea no disponible.", status=404)
-        if task.status == "Completada" or TubeEntry.objects.filter(source_task=task, status="done").exists():
+        if task.status == "Completada" or TubeEntry.objects.filter(source_task=task).exclude(status__in=TUBO_ABIERTO).exists():
             return _err("La tarea ya está cerrada.", status=409)
         body = _parse_body(request)
         if not body or any(not isinstance(v, str) for v in body.values()):
@@ -392,6 +417,7 @@ class CompromisoEvidenceView(View):
             task = _get_mobile_task(request, task_id)
             if isinstance(task, JsonResponse):
                 return task
+            task = tareas_del_alcance(request).select_for_update().filter(pk=task.pk).first()
         else:
             entrada = _get_reviewable_entry(request, entry_id, lock=True, agenda=self.agenda)
             if isinstance(entrada, JsonResponse):
@@ -399,38 +425,79 @@ class CompromisoEvidenceView(View):
             task = entrada.source_task
 
         if task is None:
-            return _err("Este compromiso no tiene actividades asociadas.", code="sin_actividades", status=400)
+            return _err("Este compromiso necesita una tarea de Agenda asociada.", code="sin_actividades", status=400)
         if not can_submit_task_evidence(request, task):
             return _err("No tienes autorización para subir evidencia a esta tarea.", code="sin_permiso", status=403)
 
-        actividades = list(task_activities(task.pk))
-        if not actividades:
-            return _err("No hay actividades para este compromiso.", code="sin_actividades", status=400)
-
-        actividad_id = None
-        if request.content_type and request.content_type.startswith("multipart/form-data"):
-            actividad_id = request.POST.get("actividad_id")
+        is_multipart = request.content_type == "multipart/form-data"
+        new_activity = None
+        key = ""
+        if is_multipart:
+            activity_id = request.POST.get("actividad_id")
             foto = request.FILES.get("foto")
+            new_activity = request.POST.get("actividad_nueva")
+            key = request.POST.get("envio_id", "")
         else:
             body = _parse_body(request)
             if body is None:
                 return _err("Cuerpo JSON inválido.", code="json_invalido", status=400)
-            actividad_id = body.get("actividad_id")
+            activity_id = body.get("actividad_id")
             foto = None
 
-        if actividad_id:
+        if key and not re.fullmatch(r"[a-f0-9]{32}", key):
+            return _err("Identificador de envío inválido.")
+        if new_activity is not None:
+            if not (self.agenda and get_access(request).can("tasks", "create")
+                    and tareas_del_alcance(request).filter(pk=task.pk).exists()):
+                return _err("No tienes permiso para registrar una actividad en esta tarea.", code="sin_permiso", status=403)
+            if activity_id or not key:
+                return _err("Elige una actividad existente o registra una nueva con un identificador de envío.")
+
+        employee = getattr(request.user, "employee", None)
+        if key:
+            # El nombre persistido conserva la clave entre reintentos sin agregar
+            # un modelo ni depender de que la respuesta llegue al teléfono.
+            previous = Evidence.alive.select_for_update().filter(
+                activity__task=task, submitted_by=employee, file__contains=f"_movil-{key}",
+            ).select_related("activity").first()
+            if previous:
+                if activity_id and str(previous.activity_id) != str(activity_id):
+                    return _err("Este envío ya se usó para otra actividad.", status=409)
+                return self.receipt(previous, "La fotografía ya fue recibida.")
+
+        if task.status == "Completada" or TubeEntry.alive.filter(source_task=task).exclude(status__in=TUBO_ABIERTO).exists():
+            return _err("La tarea ya está cerrada y no admite evidencias.", code="tarea_cerrada", status=409)
+
+        activity = None
+        form = None
+        if new_activity is not None:
             try:
-                actividad_id = int(actividad_id)
-            except (TypeError, ValueError):
-                return _err("ID de actividad inválido.", code="actividad_invalida", status=400)
-            actividad = next((a for a in actividades if a.pk == actividad_id), None)
-            if actividad is None:
-                return _err("La actividad no pertenece a este compromiso.", code="actividad_no_pertenece", status=400)
-        elif len(actividades) == 1:
-            actividad = actividades[0]
-            actividad_id = actividad.pk
+                fields = json.loads(new_activity)
+            except ValueError:
+                fields = None
+            if not isinstance(fields, dict) or any(not isinstance(value, str) for value in fields.values()):
+                return _err("Datos de actividad inválidos.")
+            form = ActivityForm(fields)
+            form.fields["item"].queryset = items_de_la_tarea(task)
+            if not form.is_valid():
+                return _err(" ".join(error for errors in form.errors.values() for error in errors),
+                            code="actividad_invalida", errors=form.errors.get_json_data())
         else:
-            return _err("Debes especificar la actividad (actividad_id).", code="actividad_requerida", status=400)
+            activities = list(task_activities(task.pk))
+            if not activities:
+                return _err("Registra una actividad para adjuntar la fotografía.", code="sin_actividades", status=400)
+            if activity_id:
+                try:
+                    activity_id = int(activity_id)
+                except (TypeError, ValueError):
+                    return _err("ID de actividad inválido.", code="actividad_invalida", status=400)
+                activity = next((a for a in activities if a.pk == activity_id), None)
+                if activity is None:
+                    return _err("La actividad no pertenece a este compromiso.", code="actividad_no_pertenece", status=400)
+            elif len(activities) == 1:
+                activity = activities[0]
+            else:
+                return _err("Selecciona la actividad que respalda la fotografía.", code="actividad_requerida", status=400)
 
         errors = {}
         if not foto:
@@ -443,14 +510,16 @@ class CompromisoEvidenceView(View):
 
         if errors:
             return _err("Corrige los errores indicados.", code="errores_validacion", errors=errors, status=400)
+        if key:
+            foto.name = f"movil-{key}{PurePath(foto.name).suffix.lower()}"
 
         try:
-            evidencia, _ = guardar_evidencia_actividad(
-                actividad.pk,
-                foto,
-                getattr(request.user, "employee", None),
-                request.user,
-            )
+            with transaction.atomic():
+                if form is not None:
+                    activity = form.save(commit=False)
+                    activity.task = task
+                    activity.save()
+                evidence, _ = guardar_evidencia_actividad(activity.pk, foto, employee, request.user)
         except EvidenceSubmissionConflict as exc:
             return _err(
                 " ".join(exc.messages),
@@ -465,10 +534,14 @@ class CompromisoEvidenceView(View):
                 status=400,
             )
 
-        return _ok(message="Evidencia subida correctamente.", data={
-            "evidencia_id": evidencia.pk,
-            "actividad_id": actividad.pk,
-            "actividad_nombre": actividad.name,
+        return self.receipt(evidence, "Fotografía enviada a revisión.")
+
+    @staticmethod
+    def receipt(evidence, message):
+        return _ok(message=message, data={
+            "evidencia_id": evidence.pk,
+            "actividad_id": evidence.activity_id,
+            "actividad_nombre": evidence.activity.name,
         })
 
 
@@ -570,14 +643,7 @@ def _get_reviewable_entry(request, entry_id, lock=False, agenda=False):
         return _err("No tienes permiso para consultar compromisos.", code="sin_permiso", status=403)
 
     try:
-        queryset = tubos_del_alcance(request)
-        if lock and get_access(request).role.scope == "own_records":
-            queryset = queryset.filter(
-                Q(source_task__assigned_to__user=request.user)
-                | Q(source_task__isnull=True, responsible__user=request.user),
-            )
-        if agenda:
-            queryset = TubeEntry.alive.filter(Q(pk__in=queryset) | Q(pk__in=letter_task_scope(request)))
+        queryset = mobile_tube_scope(request, agenda=agenda)
         queryset = queryset.select_related("source_task__goal", "source_task__assigned_to__user")
         entrada = locked_tube(queryset, entry_id) if lock else queryset.get(pk=entry_id)
     except (TubeEntry.DoesNotExist, Http404):
