@@ -15,7 +15,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.utils import timezone
 from PIL import Image
 
-from operaciones.models import Activity, Evidence, Task, TubeEntry
+from operaciones.models import Activity, Evidence, Notice, Task, TubeEntry
 from portal.tests.helpers import (
     DEMO_PASSWORD,
     ensure_roles,
@@ -70,6 +70,23 @@ class ApiMovilAuthenticationTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["user"]["username"], "api_movil")
+        self.assertEqual(response.json()["user"]["delegation"], "Centro")
+
+    def test_avisos_movil_solo_incluye_los_visibles_para_la_cuenta(self):
+        other = make_employee(
+            "otro_avisos", "33.333.333-3", self.employee.delegation, self.employee.role,
+        )
+        Notice.objects.create(title="Municipal")
+        Notice.objects.create(title="Delegación", delegation=self.employee.delegation)
+        Notice.objects.create(title="Personal", recipient=self.employee.user)
+        Notice.objects.create(title="Ajeno", recipient=other.user)
+        self.assertEqual(self.client.get("/api/v1/avisos/").status_code, 401)
+        response = self.client.get("/api/v1/avisos/", HTTP_AUTHORIZATION=f"Bearer {self.login()}")
+        self.assertEqual(response.status_code, 200)
+        self.assertCountEqual(
+            [notice["title"] for notice in response.json()["results"]],
+            ["Municipal", "Delegación", "Personal"],
+        )
 
     def test_bearer_invalido_retorna_no_autenticado(self):
         response = self.client.get(
@@ -294,6 +311,43 @@ class ApiMovilEvidenceTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.token = response.json()["token"]
+
+    def test_alta_movil_y_cierre(self):
+        from django.utils import timezone
+        task = self.entry.source_task
+        url = f"/api/v1/agenda/tareas/{task.pk}/actividades/"
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {self.token}", "content_type": "application/json"}
+        detail = self.client.get(f"/api/v1/agenda/{self.entry.pk}/", HTTP_AUTHORIZATION=f"Bearer {self.token}")
+        self.assertEqual(detail.json()["alta_actividad"]["task"], task.pk)
+        body = {"name": "Recorrido vecinal", "execution_date": timezone.localdate().isoformat()}
+        self.assertEqual(self.client.post(url, body, content_type="application/json").status_code, 401)
+        self.assertEqual(self.client.post(url, {**body, "name": ""}, **auth).status_code, 400)
+        res = self.client.post(url, body, **auth)
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertTrue(task.activities.filter(pk=res.json()["actividad_id"]).exists())
+        task.status = "Completada"
+        task.save()
+        self.assertEqual(self.client.post(url, body, **auth).status_code, 409)
+
+    def test_resumen_agenda_conserva_el_total_del_periodo_al_filtrar(self):
+        task = self.entry.source_task
+        Task.objects.create(goal=task.goal, assigned_to=self.employee, title="Pendiente sin tubo",
+                            due_date=task.due_date, status="Pendiente")
+        Task.objects.create(goal=task.goal, assigned_to=self.employee, title="Terminada sin tubo",
+                            due_date=task.due_date, status="Completada")
+        params = {"periodo": task.goal.period_id, "busca": "sin coincidencia", "estado": "in_progress"}
+        response = self.client.get("/api/v1/agenda/", params, HTTP_AUTHORIZATION=f"Bearer {self.token}")
+        self.assertEqual(response.status_code, 200, response.content)
+        data = response.json()
+        self.assertEqual(data["results"], [])
+        self.assertEqual(data["periodo"], task.goal.period_id)
+        self.assertEqual(data["resumen"], {"pendientes": 2, "en_proceso": 0, "realizados": 1})
+        response = self.client.get(
+            "/api/v1/agenda/", {"periodo": task.goal.period_id, "estado": "por_gestionar"},
+            HTTP_AUTHORIZATION=f"Bearer {self.token}",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["total"], 2)
 
     def test_detalle_incluye_evidencias_de_actividades(self):
         response = self.client.get(

@@ -12,6 +12,7 @@ from operaciones.models import Employee, EmployeeDayOff, EmployeeGoalAssignment
 from operaciones.resultados_metas import cargar_resultado, cierre_de_metas, con_resultados_cerrados
 
 from . import access
+from .search_filters import matching, normalize
 from .goal_assignments import can_assign_goals
 from .institutional_goals import scoped_goals
 from .period_context import active_period, available_periods
@@ -128,6 +129,7 @@ class GoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
             if selected is None:
                 raise PermissionDenied
 
+        query = self.request.GET.get("q", "").strip()[:100]
         goals = scoped_goals(self.request).filter(period=periodo).select_related("delegation", "period")
         if selected:
             goals = goals.filter(delegation=selected)
@@ -143,7 +145,17 @@ class GoalsView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
                 employees = con_asignaciones(employees, periodo)
             filas = [_goal_row(emp, periodo, total_habiles, metas, snapshot) for emp in employees]
 
+        if query:
+            goals = matching(goals, query, "META", "name", "delegation__name")
+            words = normalize(query).split()
+
+            def matches(row):
+                text = normalize(f"{row['empleado']} {row['delegacion']} {row['cargo']}")
+                return all(word in text for word in words)
+
+            filas = [row for row in filas if matches(row)]
         context.update({
+            "query": query,
             "active_module": "goals",
             "module_label": MODULE_LABELS["goals"],
             "module_icon": MODULE_ICONS["goals"],

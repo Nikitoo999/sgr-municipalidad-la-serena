@@ -3,10 +3,15 @@
 {% block title %}Inicio{% endblock %}
 {% block content %}
 <nav class="crumbs" aria-label="Ruta">Gestión municipal / Inicio</nav>
-<div class="titlebar"><h1>Hola, {{ first_name }}</h1></div>
+<div class="titlebar"><h1>Hola, {{ first_name }}</h1>
+<nav class="quick-links" aria-label="Acciones frecuentes">
+{% if sgr_can_view_tasks %}<a class="btn soft" href="{% url 'tasks' %}">Agenda de tareas</a>{% endif %}
+{% if sgr_can_view_tubes %}<a class="btn primary" href="{% url 'tubes' %}">Tubo de trabajo</a>{% endif %}
+{% if sgr_can_assign_goals %}<a class="btn soft" href="{% url 'goal_assignment' %}">Asignar metas</a>{% endif %}
+</nav></div>
 <p>{{ context_text }} Tu perfil es <strong>{{ sgr_role.name }}</strong> ({{ scope_text }}).</p>
 {% if dashboard_periods %}
-<form method="get" action="{% url 'home' %}" class="dashboard-period">
+<form data-live method="get" action="{% url 'home' %}" class="dashboard-period">
   <label for="dashboardPeriod">Período del tablero</label>
   <select id="dashboardPeriod" name="periodo" class="in">
     {% for period in dashboard_periods %}
@@ -53,7 +58,7 @@
     <div class="ritmo-mark" style="left:{{ ritmo.barra_esperada|stringformat:'s' }}%"></div>
   </div>
   <p class="meta">Avance real: {{ ritmo.real_pct }} % · Línea esperada hoy (marca azul): {{ ritmo.esperado_pct }} %
-    {% if ritmo.ritmo_sugerido is not None %}· Ritmo sugerido para cerrar al 100 %: <strong>{{ ritmo.ritmo_sugerido }}</strong> registros por día hábil{% endif %}</p>
+    {% if ritmo.ritmo_sugerido is not None %}· Alcance del ritmo {% if dashboard_scope == 'all' %}global{% elif dashboard_scope == 'authorized' %}de delegaciones autorizadas{% elif ritmo.alcance == 'equipo' %}del equipo{% else %}personal{% endif %} · Ritmo sugerido para cerrar al 100 %: <strong>{{ ritmo.ritmo_sugerido }}</strong> registros por día hábil{% endif %}</p>
   {% endif %}
 </section>
 {% endif %}

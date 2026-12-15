@@ -46,7 +46,7 @@
     {% if e.priority %}<span class="badge b-prio">PRIORITARIO</span>{% endif %}
     {% if e.vencida %}<span class="badge b-bad">Vencida</span>{% elif e.proxima %}<span class="badge b-warn">Próxima a vencer</span>{% endif %}
     {% if e.fuera_de_plazo %}<span class="badge b-warn">Realizada fuera de plazo</span>{% endif %}
-    {% if not e.has_contact %}<span class="badge b-off">Sin teléfono: no suma puntaje</span>{% endif %}
+    {% if not e.has_contact %}<span class="badge b-off">Sin teléfono: esta gestión no suma al indicador del tubo. Las actividades se evalúan por separado.</span>{% endif %}
   </p>
   {% if e.priority_reason %}<p class="meta">{{ e.priority_reason }}</p>{% endif %}
   <dl class="td-grid">

@@ -99,7 +99,10 @@ class AgendaView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
 
     def _tareas(self):
         """Tareas visibles según rol, delegación activa y filtro de estado."""
-        qs = operational_records(self.request)["tasks"]
+        from .search_filters import matching
+        qs = matching(operational_records(self.request)["tasks"], self.request.GET.get("q",""),
+                      "TAR", "title", "description", "goal__name", "goal__delegation__name",
+                      "assigned_to__user__first_name", "assigned_to__user__last_name")
 
         estado = self.request.GET.get("estado", "")
         if estado in dict(Task._meta.get_field("status").choices):
@@ -195,6 +198,15 @@ class AgendaView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         return context
 
 
+class DelegationSelect(forms.Select):
+    def create_option(self, name, value, *args, **kwargs):
+        option = super().create_option(name, value, *args, **kwargs)
+        instance = getattr(value, "instance", None)
+        if instance:
+            option["attrs"]["data-delegation"] = instance.delegation_id
+        return option
+
+
 class TaskForm(forms.ModelForm):
     """Crea y asigna una tarea dentro del alcance y período disponibles."""
 
@@ -207,6 +219,8 @@ class TaskForm(forms.ModelForm):
             "due_date": "Fecha de compromiso",
         }
         widgets = {
+            "goal": DelegationSelect(),
+            "assigned_to": DelegationSelect(),
             "description": forms.Textarea(attrs={"rows": 2}),
             "due_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
         }

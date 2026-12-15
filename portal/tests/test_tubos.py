@@ -166,6 +166,14 @@ class TubosTests(TestCase):
         self.assertEqual(resp.status_code, 403)
 
     # --- Unidad 3: tablero de 4 columnas y nuevas reglas ---------------------
+    def test_tablero_con_filtro_vacio_mantiene_columnas(self):
+        self.login()
+        resp = self.client.get("/cumplimiento/tubos/", {"estado": "pending", "q": "ninguna-coincidencia"})
+        self.assertEqual(len(resp.context["columnas"]), 4)
+        self.assertFalse(any(col["total"] for col in resp.context["columnas"]))
+        self.assertContains(resp, 'id="teamSummary"')
+        self.assertNotContains(resp, 'id="teamSummary" style="margin:0 0 16px" open')
+
     def test_tablero_muestra_las_cuatro_columnas_y_los_indicadores(self):
         self.login()
         resp = self.client.get(reverse("tubes"))

@@ -328,6 +328,24 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         else:
             prio = ""
 
+        from .search_filters import matching
+
+        query = self.request.GET.get("q", "").strip()[:100]
+        staff = list(base.exclude(responsible=None).order_by("responsible__user__first_name").values_list(
+            "responsible_id", "responsible__user__first_name", "responsible__user__last_name",
+            "responsible__user__username").distinct())
+        choices = [(str(pk), f"{first} {last}".strip() or username) for pk, first, last, username in staff]
+        person = self.request.GET.get("responsable", "")
+        if person in dict(choices):
+            base = base.filter(responsible_id=person)
+        else:
+            person = ""
+        base = matching(base, query, "TUB", "title", "requester", "delegation__name",
+                        "responsible__user__first_name", "responsible__user__last_name")
+        if estado in TubeEntry.Status.values:
+            base = base.filter(status=estado)
+        else:
+            estado = ""
         conteo = Counter(base.values_list("status", flat=True))
         validos = sum(n for st, n in conteo.items() if st != TubeEntry.Status.NOT_APPLICABLE)
         realizados = conteo.get(TubeEntry.Status.DONE, 0)
@@ -335,10 +353,6 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         resumen = [(etiqueta, conteo.get(valor, 0)) for valor, etiqueta in TubeEntry.Status.choices]
 
         qs = base
-        if estado in TubeEntry.Status.values:
-            qs = qs.filter(status=estado)
-        else:
-            estado = ""
         hoy = timezone.localdate()
         live = Q(source_task__activities__deleted_at__isnull=True)
         approved = live & Q(source_task__activities__evidences__is_validated=True,
@@ -358,8 +372,6 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
         columnas, pagina = [], None
         if vista == "tablero":
             for valor, titulo, css in COLUMNAS_TABLERO:
-                if estado and estado != valor:
-                    continue
                 orden = (
                     ("-completed_at", "-pk")
                     if valor == TubeEntry.Status.DONE
@@ -388,13 +400,13 @@ class TubeListView(LoginRequiredMixin, ModulePermissionMixin, TemplateView):
                 delegation_id__in=[d.pk for d in delegaciones],
             ).select_related("user", "delegation").order_by("delegation__name", "user__first_name")
 
-        filtros = {k: v for k, v in (("delegacion", selected), ("estado", estado), ("prio", prio)) if v}
+        filtros = {k: v for k, v in (("delegacion", selected), ("estado", estado), ("prio", prio), ("q", query), ("responsable", person)) if v}
         context.update({
             "active_module": "achievements",
             "module_label": MODULE_LABELS["achievements"],
             "module_icon": MODULE_ICONS["achievements"],
             "vista": vista,
-            "columnas": columnas,
+            "columnas": columnas, "q": query, "people": choices, "person": person,
             "indicadores": indicadores(conteo),
             "sin_registros": not conteo or (estado and not conteo.get(estado)),
             "no_aplica": conteo.get(TubeEntry.Status.NOT_APPLICABLE, 0),

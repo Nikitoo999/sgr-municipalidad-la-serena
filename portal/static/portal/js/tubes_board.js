@@ -7,7 +7,7 @@
  * - Pasar a «Realizados» abre la ventana de cierre: exige foto y código de
  *   verificación (``tube_close``), igual que la planilla.
  */
-(function () {
+window.initTubeBoard = function () {
   'use strict';
 
   var board = document.getElementById('tubeBoard');
@@ -109,7 +109,8 @@
     }).then(function (data) {
       card.removeAttribute('aria-busy');
       if (data.ok) {
-        placeCard(card, from, to);
+        if (window.refreshTube) window.refreshTube();
+        else placeCard(card, from, to);
         toast('success', data.message);
       } else {
         toast('error', data.message || 'No se pudo cambiar el estatus.');
@@ -157,4 +158,5 @@
       if (dragged) move(dragged, col.dataset.status);
     });
   });
-})();
+};
+window.initTubeBoard();

@@ -4,7 +4,7 @@ import json
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Case, IntegerField, Q, Value, When
+from django.db.models import Case, Count, Exists, IntegerField, OuterRef, Q, Value, When
 from django.http import JsonResponse
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
@@ -12,14 +12,16 @@ from django.views.generic import View
 from django.utils import timezone
 
 from portal.access import get_access
+from portal.alerts import notices_for
 from portal.api.files import evidence_storage_name, protected_file_response
 from portal.api.policies import can_read_task_evidence, can_submit_task_evidence, letter_task_scope
 from portal.tubes_views import locked_tube, tubos_del_alcance, selected_tube_delegation, task_activities, tube_delegations
-from portal.agenda_views import tareas_del_alcance
-from portal.period_context import active_period, operational_records
+from portal.agenda_views import ActivityForm, items_de_la_tarea, tareas_del_alcance
+from operaciones.tareas_tubos import vincular_tubo
+from portal.period_context import active_period, available_periods, operational_records, requested_period
 from operaciones.periodos import TUBO_ABIERTO, tubos_visibles_en
 from portal.api.serializers import AGENDA_STATUSES, serialize_agenda_task, serialize_entry
-from operaciones.models import Evidence, Task, TubeEntry
+from operaciones.models import Activity, Evidence, Task, TubeEntry
 from operaciones.tareas_tubos import EvidenceSubmissionConflict, guardar_evidencia_actividad
 from portal.validators import validate_image_file
 
@@ -58,6 +60,15 @@ def _parse_body(request):
     return body if isinstance(body, dict) else None
 
 
+class MobileNoticesView(View):
+    def get(self, request):
+        error = _require_auth(request)
+        if error:
+            return error
+        notices = notices_for(request).order_by("-created_at", "-pk")[:50]
+        return _ok({"results": list(notices.values("title", "text", "created_at"))})
+
+
 @method_decorator(csrf_exempt, name="dispatch")
 class CompromisoListView(View):
     agenda = False
@@ -85,6 +96,11 @@ class CompromisoListView(View):
             return _err("Delegación fuera de alcance.", code="sin_permiso", status=403)
         if selected:
             qs = qs.filter(delegation_id=selected)
+        if self.agenda and "periodo" in request.GET:
+            period = requested_period(request.GET["periodo"])
+            if period is None:
+                return _err("El período seleccionado no está disponible.")
+            request._sgr_period = period
         period = active_period(request)
         if period:
             qs = qs.filter(tubos_visibles_en(period))
@@ -104,8 +120,31 @@ class CompromisoListView(View):
             if selected:
                 unlinked = unlinked.filter(goal__delegation_id=selected)
 
+        agenda_data = {}
+        if self.agenda:
+            counts = dict(qs.order_by().values("status").annotate(total=Count("pk")).values_list("status", "total"))
+            for status, total in unlinked.order_by().values("status").annotate(total=Count("pk")).values_list("status", "total"):
+                key = AGENDA_STATUSES[status]
+                counts[key] = counts.get(key, 0) + total
+            agenda_data = {
+                "resumen": {
+                    "pendientes": counts.get("received", 0) + counts.get("pending", 0),
+                    "en_proceso": counts.get("in_progress", 0),
+                    "realizados": counts.get("done", 0),
+                },
+                "periodo": period.pk if period else None,
+                "periodos": list(available_periods().values("id", "name")),
+            }
+            qs = qs.annotate(tiene_actividades=Exists(Activity.alive.filter(task_id=OuterRef("source_task_id"))))
+            unlinked = unlinked.select_related("goal__period", "goal__delegation", "assigned_to__user").annotate(
+                tiene_actividades=Exists(Activity.alive.filter(task_id=OuterRef("pk"))),
+            )
+
         estado = request.GET.get("estado", "")
-        if estado in dict(TubeEntry.Status.choices):
+        if self.agenda and estado == "por_gestionar":
+            qs = qs.filter(status__in=(TubeEntry.Status.RECEIVED, TubeEntry.Status.PENDING))
+            unlinked = unlinked.filter(status="Pendiente")
+        elif estado in dict(TubeEntry.Status.choices):
             qs = qs.filter(status=estado)
             unlinked = unlinked.filter(status__in=[label for label, value in AGENDA_STATUSES.items() if value == estado])
 
@@ -131,11 +170,13 @@ class CompromisoListView(View):
             if self.agenda:
                 letters = Q(channel=TubeEntry.Channel.LETTERS)
                 text = (~letters & text) | (letters & Q(source_task__title__icontains=busca))
-            qs = qs.filter(text)
             task_code = busca.upper().removeprefix("TAR-")
             task_search = Q(title__icontains=busca)
             if task_code.isascii() and task_code.isdecimal() and len(task_code) < 19:
                 task_search |= Q(pk=int(task_code))
+                if self.agenda and busca.upper().startswith("TAR-"):
+                    text |= Q(source_task_id=int(task_code))
+            qs = qs.filter(text)
             unlinked = unlinked.filter(task_search)
 
         try:
@@ -149,10 +190,28 @@ class CompromisoListView(View):
         limit = min(max(limit, 1), 100)
 
         total = qs.count()
-        can_edit = get_access(request).can("achievements", "edit")
+        info = get_access(request)
+        can_edit = info.can("achievements", "edit")
+        if self.agenda:
+            def entry_data(entry):
+                task = entry.source_task
+                can_submit = bool(task) and can_submit_task_evidence(request, task)
+                data = serialize_entry(entry, can_edit=can_edit, can_submit=can_submit)
+                data["puede_registrar_actividad"] = data["puede_subir_evidencia"] and info.can("tasks", "create")
+                data["tiene_actividades"] = entry.tiene_actividades
+                return data
+
+            def task_data(task):
+                data = serialize_agenda_task(task, can_submit=can_submit_task_evidence(request, task))
+                data["puede_registrar_actividad"] = data["puede_subir_evidencia"] and info.can("tasks", "create")
+                data["tiene_actividades"] = task.tiene_actividades
+                return data
+
         if self.agenda and unlinked.exists():
             total += unlinked.count()
-            results = _agenda_page(qs, unlinked, offset, limit, can_edit)
+            results = _agenda_page(qs, unlinked, offset, limit, entry_data, task_data)
+        elif self.agenda:
+            results = [entry_data(entry) for entry in qs[offset:offset + limit]]
         else:
             results = [serialize_entry(e, can_edit=can_edit) for e in qs[offset:offset + limit]]
 
@@ -162,6 +221,7 @@ class CompromisoListView(View):
             "offset": offset,
             "limit": limit,
             "has_more": offset + limit < total,
+            **agenda_data,
         })
 
 
@@ -179,7 +239,8 @@ class CompromisoDetailView(View):
             task = _get_mobile_task(request, task_id)
             if isinstance(task, JsonResponse):
                 return task
-            return _ok(serialize_agenda_task(task, detail=True, can_submit=can_submit_task_evidence(request, task)))
+            data = serialize_agenda_task(task, detail=True, can_submit=can_submit_task_evidence(request, task))
+            return _ok(_activity_options(request, task, data))
 
         entrada = _get_reviewable_entry(request, entry_id, agenda=self.agenda)
         if isinstance(entrada, JsonResponse):
@@ -193,7 +254,51 @@ class CompromisoDetailView(View):
             include_history=True,
             include_comments=True,
         )
+        if self.agenda:
+            _activity_options(request, entrada.source_task, data)
         return _ok(data)
+
+
+def _activity_options(request, task, data):
+    if (task and data.get("puede_subir_evidencia") and get_access(request).can("tasks", "create")
+            and tareas_del_alcance(request).filter(pk=task.pk).exists()):
+        data["alta_actividad"] = {
+            "task": task.pk,
+            "fecha": timezone.localdate().isoformat(),
+            "items": list(items_de_la_tarea(task).values("id", "name", "code")),
+        }
+    return data
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class MobileActivityView(View):
+    """Alta móvil para la tarea autorizada, con las validaciones de Agenda."""
+
+    @transaction.atomic
+    def post(self, request, task_id):
+        error = _require_auth(request)
+        if error:
+            return error
+        if not get_access(request).can("tasks", "create"):
+            return _err("Sin permiso para crear actividades.", status=403)
+        task = tareas_del_alcance(request).select_for_update().filter(pk=task_id).first()
+        if not task or not can_submit_task_evidence(request, task):
+            return _err("Tarea no disponible.", status=404)
+        if task.status == "Completada" or TubeEntry.objects.filter(source_task=task, status="done").exists():
+            return _err("La tarea ya está cerrada.", status=409)
+        body = _parse_body(request)
+        if not body or any(not isinstance(v, str) for v in body.values()):
+            return _err("Datos de actividad inválidos.")
+        form = ActivityForm(body)
+        form.fields["item"].queryset = items_de_la_tarea(task)
+        if not form.is_valid():
+            return _err(" ".join(e for errors in form.errors.values() for e in errors),
+                        errors=form.errors.get_json_data())
+        activity = form.save(commit=False)
+        activity.task = task
+        activity.save()
+        vincular_tubo(task, request.user, buscar_migracion_anterior=True)
+        return _ok({"actividad_id": activity.pk, "codigo": activity.code})
 
 
 @method_decorator(csrf_exempt, name="dispatch")
@@ -423,7 +528,7 @@ class EvidenceFileView(View):
         return response
 
 
-def _agenda_page(entries, tasks, offset, limit, can_edit):
+def _agenda_page(entries, tasks, offset, limit, entry_data, task_data):
     tasks = tasks.select_related("goal__period", "goal__delegation", "assigned_to__user")
     order_fields = ("atraso", "due_date", "record_type", "pk")
     entries_keys = entries.order_by().annotate(record_type=Value(0)).values(*order_fields)
@@ -438,8 +543,8 @@ def _agenda_page(entries, tasks, offset, limit, can_edit):
     matched_entries = entries.in_bulk(row["pk"] for row in keys if row["record_type"] == 0)
     matched_tasks = tasks.in_bulk(row["pk"] for row in keys if row["record_type"] == 1)
     return [
-        serialize_agenda_task(matched_tasks[row["pk"]]) if row["record_type"]
-        else serialize_entry(matched_entries[row["pk"]], can_edit=can_edit)
+        task_data(matched_tasks[row["pk"]]) if row["record_type"]
+        else entry_data(matched_entries[row["pk"]])
         for row in keys
     ]
 

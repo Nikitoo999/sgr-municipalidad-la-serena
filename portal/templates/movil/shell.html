@@ -1,13 +1,13 @@
-<!doctype html>
+{% load sgr_icons %}<!doctype html>
 <html lang="es-CL">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#920000">
 <title>SGR Móvil – Municipalidad de La Serena</title>
 <link rel="manifest" href="/movil/manifest.webmanifest">
 <link rel="stylesheet" href="/static/portal/css/sgr.css?v=14">
-<link rel="stylesheet" href="/static/movil/styles.css?v=5">
+<link rel="stylesheet" href="/static/movil/styles.css?v=8">
 </head>
 <body>
   <section id="pantalla-login" class="pantalla active">
@@ -45,7 +45,7 @@
         <button class="btn primary block" type="submit" id="login-btn">Ingresar</button>
       </form>
         <p class="auth-links">
-          <a href="#">¿Olvidaste tu contraseña?</a>
+          <a href="/recuperar/">¿Olvidaste tu contraseña?</a>
         </p>
       </div>
     </main>
@@ -92,71 +92,93 @@
   </section>
 
   <section id="pantalla-lista" class="pantalla">
-    <header class="app-header">
-      <div class="header-left">
-        <button class="btn ghost" id="btn-menu" aria-label="Menú">☰</button>
-        <span class="brand-logo-box">
-          <img src="/static/portal/img/logo_muni.png" alt="" class="brand-logo">
-        </span>
-        <span class="app-title">SGR <small>· Gestión Municipal</small></span>
+    <header class="app-header agenda-header">
+      <div class="agenda-brand">
+        <img src="/static/portal/img/logo_muni.png" alt="Municipalidad de La Serena">
+        <span>Sistema de Gestión Municipal</span>
       </div>
-      <div class="header-right">
-        <button class="btn ghost" id="btn-perfil" aria-label="Perfil">👤</button>
-        <button class="btn ghost" id="btn-cerrar-sesion" aria-label="Cerrar sesión">🚪</button>
+      <div class="agenda-header-actions">
+        <button class="agenda-bell" id="btn-avisos" type="button" aria-label="Avisos">{% sgr_icon 'bell' 25 %}</button>
+        <button class="agenda-avatar" id="btn-perfil" type="button" aria-label="Perfil">{% sgr_icon 'user' 23 %}</button>
       </div>
     </header>
 
-    <div class="resumen">
-      <div class="tarjeta-resumen">
-        <div class="valor" id="resumen-abiertos">0</div>
-        <div class="etiqueta">Abiertos</div>
+    <main class="agenda-content">
+      <div class="agenda-heading">
+        <h1>Mis compromisos</h1>
+        <p id="agenda-usuario"></p>
       </div>
-      <div class="tarjeta-resumen">
-        <div class="valor" id="resumen-vencidos">0</div>
-        <div class="etiqueta">Vencidos</div>
-      </div>
-      <div class="tarjeta-resumen">
-        <div class="valor" id="resumen-por-vencer">0</div>
-        <div class="etiqueta">Por vencer</div>
-      </div>
-    </div>
 
-    <div class="filtros-busqueda">
-      <select id="filtro-estado" class="in">
-        <option value="">Todos los estados</option>
-        <option value="received">Ingresado</option>
-        <option value="pending">Pendiente</option>
-        <option value="in_progress">En proceso</option>
-        <option value="done">Realizado</option>
-      </select>
-      <label style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;">
-        <input type="checkbox" id="filtro-vencidos"> Vencidos
+      <label class="agenda-periodo">
+        {% sgr_icon 'calendar' 24 %}
+        <select id="filtro-periodo" aria-label="Período" disabled>
+          <option value="">Período vigente</option>
+        </select>
       </label>
-      <input type="search" id="input-busca" class="in" placeholder="Buscar por código o título...">
-    </div>
 
-    <div id="lista-vacia" class="estado-vacio" hidden>
-      <div style="font-size:24px;margin-bottom:8px;">📭</div>
-      <div style="font-weight:600;">No hay compromisos</div>
-      <p style="color:#5b6370;font-size:14px;">No se encontraron compromisos con los filtros seleccionados.</p>
-    </div>
+      <section class="resumen agenda-resumen" aria-label="Compromisos del período">
+        <div class="tarjeta-resumen pendientes"><strong class="valor" id="resumen-pendientes">—</strong><span class="etiqueta">Pendientes</span></div>
+        <div class="tarjeta-resumen en-proceso"><strong class="valor" id="resumen-en-proceso">—</strong><span class="etiqueta">En proceso</span></div>
+        <div class="tarjeta-resumen realizados"><strong class="valor" id="resumen-realizados">—</strong><span class="etiqueta">Realizados</span></div>
+      </section>
 
-    <div id="lista-compromisos" class="lista-compromisos"></div>
-    <button class="btn soft block" id="btn-cargar-mas" hidden>Cargar más</button>
+      <div class="agenda-busqueda">
+        <label class="agenda-campo-buscar">{% sgr_icon 'search' 22 %}<input type="search" id="input-busca" class="in" aria-label="Buscar por código o nombre" placeholder="Buscar por código o nombre"></label>
+        <button class="agenda-filtros" id="btn-filtros" type="button" aria-controls="filtros-adicionales" aria-expanded="false">{% sgr_icon 'filters' 20 %} Filtros</button>
+      </div>
+
+      <div id="filtros-adicionales" class="agenda-opciones" hidden>
+        <label for="filtro-estado">Estado</label>
+        <select id="filtro-estado" class="in">
+          <option value="">Todos los estados</option>
+          <option value="por_gestionar">Pendientes e ingresados</option>
+          <option value="received">Ingresados</option>
+          <option value="pending">Pendientes</option>
+          <option value="in_progress">En proceso</option>
+          <option value="done">Realizados</option>
+        </select>
+        <label class="agenda-vencidos"><input type="checkbox" id="filtro-vencidos"> Solo vencidos</label>
+      </div>
+
+      <div class="agenda-chips" aria-label="Filtrar por estado">
+        <button type="button" data-estado="" aria-pressed="true">Todos</button>
+        <button type="button" data-estado="por_gestionar" aria-pressed="false">Pendientes</button>
+        <button type="button" data-estado="in_progress" aria-pressed="false">En proceso</button>
+        <button type="button" data-estado="done" aria-pressed="false">Realizados</button>
+      </div>
+
+      <p id="lista-cargando" class="estado-carga" role="status" hidden>Cargando compromisos…</p>
+      <div id="lista-error" class="estado-error" role="alert" hidden>
+        <p id="lista-error-texto"></p>
+        <button type="button" id="btn-reintentar-lista" class="btn soft">Reintentar</button>
+      </div>
+      <div id="lista-vacia" class="estado-vacio" hidden>No se encontraron compromisos con los filtros seleccionados.</div>
+      <div id="lista-compromisos" class="lista-compromisos"></div>
+      <button class="btn soft block" id="btn-cargar-mas" type="button" hidden>Cargar más</button>
+    </main>
   </section>
 
-  <div id="overlay-menu" class="overlay" hidden></div>
-  <div class="drawer" id="drawer-menu">
-    <div class="drawer-header">
-      <strong>SGR Móvil</strong>
-      <div style="font-size:12px;opacity:.8;" id="drawer-usuario"></div>
-    </div>
-    <nav class="drawer-nav">
-      <a class="drawer-item" href="#" id="drawer-perfil">Perfil</a>
-      <a class="drawer-item" href="#" id="drawer-cerrar-sesion">Cerrar sesión</a>
-    </nav>
-  </div>
+  <section id="pantalla-avisos" class="pantalla">
+    <header class="app-header">
+      <button class="btn ghost" id="btn-volver-avisos" type="button" aria-label="Volver">←</button>
+      <span class="app-title">Avisos</span>
+    </header>
+    <main class="contenido-perfil" id="contenido-avisos"></main>
+  </section>
 
+  <nav id="nav-movil" class="agenda-nav" aria-label="Navegación móvil" hidden>
+    <button type="button" id="nav-agenda">{% sgr_icon 'calendar' 25 %}<span>Agenda</span></button>
+    <button type="button" id="nav-avisos">{% sgr_icon 'bell' 25 %}<span>Avisos</span></button>
+    <button type="button" id="nav-perfil">{% sgr_icon 'user' 25 %}<span>Perfil</span></button>
+  </nav>
+
+  <template id="iconos-agenda">
+    <span data-icono="calendar">{% sgr_icon 'calendar' 19 %}</span>
+    <span data-icono="location">{% sgr_icon 'location' 19 %}</span>
+    <span data-icono="plus">{% sgr_icon 'plus' 22 %}</span>
+    <span data-icono="camera">{% sgr_icon 'camera' 23 %}</span>
+    <span data-icono="arrow_right">{% sgr_icon 'arrow_right' 23 %}</span>
+  </template>
   <section id="pantalla-detalle" class="pantalla">
     <header class="app-header">
       <button class="btn ghost" id="btn-volver-lista" aria-label="Volver">←</button>
@@ -202,6 +224,6 @@
   </section>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="/static/movil/app.js?v=7"></script>
+  <script type="module" src="/static/movil/app.js?v=11"></script>
 </body>
 </html>

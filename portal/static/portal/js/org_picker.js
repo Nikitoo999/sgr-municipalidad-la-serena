@@ -7,10 +7,10 @@
  * "Solicitante" está vacío, se usa el nombre de la organización.
  * El servidor valida la organización al guardar.
  */
-(function () {
-  'use strict';
+window.initOrgPickers = function (root = document) {
 
-  document.querySelectorAll('[data-org-picker]').forEach(function (box) {
+
+  root.querySelectorAll('[data-org-picker]').forEach(function (box) {
     var input = box.querySelector('[data-org-search]');
     var hidden = box.querySelector('[data-org-id]');
     var results = box.querySelector('[data-org-results]');
@@ -65,8 +65,9 @@
         xhr.send();
       }, 250);
     });
-    document.addEventListener('click', function (e) {
-      if (!box.contains(e.target)) clear();
+    box.addEventListener('focusout', function () {
+      setTimeout(() => { if (!box.contains(document.activeElement)) clear(); }, 150);
     });
   });
-})();
+};
+window.initOrgPickers();

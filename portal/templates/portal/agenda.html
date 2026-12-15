@@ -18,8 +18,11 @@
 {% endif %}
 
 <section class="card toolbar" aria-label="Filtro de tareas">
-<form method="get" role="search" style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
+<form data-live method="get" role="search" style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
     <div class="statebox">
+    <label for="agendaQuery">Buscar</label>
+    <input type="search" id="agendaQuery" class="in" maxlength="100" name="q" value="{{ request.GET.q }}" placeholder="Código, tarea o responsable">
+    </div><div class="statebox">
     <label for="estado">Estado de la tarea</label>
     <select class="in" id="estado" name="estado">
         <option value=""{% if not estado %} selected{% endif %}>Todos</option>

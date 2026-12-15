@@ -4,12 +4,11 @@
  * NUNCA cachea respuestas de /api/.
  */
 
-const CACHE_NAME = "sgr-movil-v7";
+const CACHE_NAME = "sgr-movil-v11";
 const SHELL_URLS = [
-  "/movil/",
   "/static/portal/css/sgr.css?v=14",
-  "/static/movil/styles.css?v=5",
-  "/static/movil/app.js?v=7",
+  "/static/movil/styles.css?v=8",
+  "/static/movil/app.js?v=11",
   "/static/portal/img/logo_muni.png",
   "/static/movil/icons/icon-192.png",
   "/static/movil/icons/icon-512.png",
@@ -33,14 +32,14 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
-        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)),
+        keys.filter((k) => k.startsWith("sgr-movil-") && k !== CACHE_NAME).map((k) => caches.delete(k)),
       );
     }),
   );
   self.clients.claim();
 });
 
-// Fetch: estrategia "cache first" para el shell, "network only" para la API
+// Solo recursos estáticos versionados. HTML y API siempre se consultan a la red.
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
@@ -55,7 +54,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   const requestKey = url.pathname + url.search;
-  if (!SHELL_URLS.includes(requestKey)) {
+  if (event.request.method !== "GET" || !SHELL_URLS.includes(requestKey)) {
     return;
   }
 
